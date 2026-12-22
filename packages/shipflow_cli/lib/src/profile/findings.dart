@@ -171,6 +171,8 @@ Iterable<Finding> _rebuilds(ScreenProfile screen, AppSource source) sync* {
 }
 
 Iterable<Finding> _startup(Profile profile, AppSource source) sync* {
+  // An emulator spends most of this time on itself.
+  if (profile.isEmulator) return;
   for (final phase in profile.startup) {
     if (phase.name == mainPhase && phase.ms >= 300) {
       yield Finding(
@@ -187,8 +189,7 @@ Iterable<Finding> _startup(Profile profile, AppSource source) sync* {
             'services after the first frame.',
       );
     }
-    // On an emulator this mostly measures the emulator.
-    if (phase.name == systemPhase && phase.ms >= 1000 && !profile.isEmulator) {
+    if (phase.name == systemPhase && phase.ms >= 1000) {
       yield Finding(
         'startup',
         Severity.medium,

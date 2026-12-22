@@ -3,6 +3,13 @@
 Lets Claude find slow code, memory leaks and security problems in a Flutter app,
 fix them, and measure whether the fix worked.
 
+## Why
+
+An AI assistant that only reads your code guesses at what is slow, and cannot
+tell whether its change helped. This plugin gives it measurements from your
+device: the function, the line and the reason before the fix, and a second run
+after it that shows what is gone and what is new.
+
 ## Install
 
 Needs Flutter. First the command itself, then the plugin:
