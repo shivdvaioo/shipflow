@@ -398,14 +398,51 @@ void main() {
           profile(
             size: [(group: 'Assets', path: 'assets/a.png', bytes: 400 * 1024)],
             requests: [
-              (method: 'GET', url: 'https://x/a', status: 200, ms: 1500),
-              (method: 'GET', url: 'https://x/b', status: 500, ms: 10),
+              (
+                method: 'GET',
+                url: 'https://x/a',
+                status: 200,
+                ms: 1500,
+                exposed: [],
+              ),
+              (
+                method: 'GET',
+                url: 'https://x/b',
+                status: 500,
+                ms: 10,
+                exposed: [],
+              ),
             ],
           ),
         ),
         ['slow_request', 'failed_request', 'asset'],
       );
     });
+  });
+
+  test('sees unsafe requests of the running app', () {
+    HttpCall call(String url) => (
+      method: 'GET',
+      url: url.split('?').first,
+      status: 200,
+      ms: 1,
+      exposed: exposedNames(Uri.parse(url)),
+    );
+    expect(
+      kinds(
+        profile(
+          requests: [
+            call('http://api.shop.ph/a'),
+            call('http://10.0.2.2:3000/a'),
+            call('https://api.shop.ph/b?access_token=abc&page=2'),
+          ],
+        ),
+      ),
+      ['cleartext_request', 'secret_in_request'],
+    );
+    expect(exposedNames(Uri.parse('https://a:b@x.ph/?q=token')), [
+      'user name and password',
+    ]);
   });
 
   test('the report cannot be broken out of by app names', () {

@@ -13,7 +13,9 @@ anything.
 2. **Quality.** Run `dart analyze`. Look up the last CI run of this commit if you
    can (`gh run list --commit <sha>`). Follow the project's own rules about
    running tests.
-3. **Security.** Call `check_security` and confirm each result in the code. Offer
+3. **Security.** Call `check_security` and confirm each result in the code. If the
+   app has accounts or payments and never had a full review, recommend
+   `/shipflow:flutter-security` and list it as not checked. Offer
    `shipflow security --online` for known vulnerabilities of packages: it sends
    package names and versions to osv.dev, so ask first.
 4. **Leaks and speed,** with a device: `profile_app` with `low_end` set to true.

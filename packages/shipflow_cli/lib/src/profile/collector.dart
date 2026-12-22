@@ -622,7 +622,11 @@ class ProfileCollector {
         (
           method: r.method,
           // Queries often carry tokens, and reports get shared.
-          url: '${r.uri.scheme}://${r.uri.authority}${r.uri.path}',
+          url: r.uri
+              .replace(userInfo: '', query: '', fragment: '')
+              .toString()
+              .replaceFirst(RegExp(r'[?#]+$'), ''),
+          exposed: exposedNames(r.uri),
           status: r.response?.statusCode,
           ms: r.endTime!.difference(r.startTime).inMicroseconds / 1000,
         ),

@@ -21,7 +21,8 @@ It changes no code.
    you know (measured, or only read from the code) and the fix. Say which checks
    you could not run.
 4. **Offer the next step:** `/shipflow:flutter-optimize` for speed,
-   `/shipflow:flutter-leaks` for memory.
+   `/shipflow:flutter-leaks` for memory, `/shipflow:flutter-security` for a full
+   security review.
 
 Report numbers with the device they come from. Emulators only show relative
 speed. Never print a secret that `check_security` points to. Tell the user to

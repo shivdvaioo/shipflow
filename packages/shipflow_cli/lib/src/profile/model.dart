@@ -77,7 +77,13 @@ class Profile {
     ],
     'requests': [
       for (final r in requests)
-        {'method': r.method, 'url': r.url, 'status': r.status, 'ms': r.ms},
+        {
+          'method': r.method,
+          'url': r.url,
+          'status': r.status,
+          'ms': r.ms,
+          'exposed': r.exposed,
+        },
     ],
     'images': [
       for (final i in images)
@@ -175,7 +181,25 @@ typedef ImageUse = ({
 });
 
 typedef SizeEntry = ({String group, String path, int bytes});
-typedef HttpCall = ({String method, String url, int? status, double ms});
+typedef HttpCall = ({
+  String method,
+  String url,
+  int? status,
+  double ms,
+
+  /// Names of confidential values in the address, never the values.
+  List<String> exposed,
+});
+
+List<String> exposedNames(Uri uri) => [
+  if (uri.userInfo.isNotEmpty) 'user name and password',
+  for (final name in uri.queryParametersAll.keys)
+    if (RegExp(
+      r'^(?:.*_)?(?:token|jwt|password|passwd|secret|session_?id|otp|cvv)$|token$',
+      caseSensitive: false,
+    ).hasMatch(name))
+      name,
+];
 
 /// Time attributed to a function, averaged over the profiled visits.
 typedef FunctionCost = ({String name, String url, double ms});

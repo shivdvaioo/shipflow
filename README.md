@@ -108,7 +108,7 @@ you which problem to look at, and keeps watching when you don't.
 | Command | What you get | Needs a device |
 |---|---|:-:|
 | `shipflow scan` | Likely leaks, forgotten `dispose()` calls, slow lists | no |
-| `shipflow security` | Review against the [OWASP Mobile Top 10](https://owasp.org/www-project-mobile-top-10/), with a report and fixes that ask first | no |
+| `shipflow security` | Who could attack your app and how, after the [OWASP Mobile Top 10](https://owasp.org/www-project-mobile-top-10/), with fixes that ask first | no |
 | `shipflow record` | Profile of any app while you use it. No code changes | yes |
 | `shipflow profile` | Every screen opened and measured for you, leaks included | yes |
 | `shipflow compare-branches` | Whether a branch is faster or slower, with statistics | yes |
@@ -127,7 +127,8 @@ you which problem to look at, and keeps watching when you don't.
 | Memory | Leaks, growing lists, allocations, garbage collection, images decoded larger than shown |
 | Traffic | HTTP requests, platform channel messages |
 | Size | App size by Dart code, engine, assets and native code |
-| Security | Secrets in the code, unencrypted storage and traffic, signing, Android and iOS settings, vulnerable packages |
+| Security | Secrets in the code, traffic and certificates, sign-in through the browser, links, web views, storage, encryption, Firebase rules, signing, vulnerable packages |
+| Real traffic | Unencrypted requests, and tokens inside addresses, seen while the app runs |
 
 </details>
 
@@ -162,6 +163,7 @@ Claude then picks one of these skills, or you type its name:
 | `/shipflow:flutter-health` | Checks the whole app and says what to fix first |
 | `/shipflow:flutter-optimize` | Measures, changes one thing, measures again, and undoes what did not help |
 | `/shipflow:flutter-leaks` | Finds leaks, fixes them and proves they are gone |
+| `/shipflow:flutter-security` | Follows sign-in, network, links, web views, storage and payments the way an attacker would, then fixes and proves it |
 | `/shipflow:flutter-release-check` | Go or no-go for a release, with proof for each check |
 | `/shipflow:flutter-setup` | Adds ShipFlow to your app and lists your screens |
 

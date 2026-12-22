@@ -31,6 +31,7 @@ Claude picks the right one from your question, or you type its name:
 | `/shipflow:flutter-health` | Checks the whole app and says what to fix first |
 | `/shipflow:flutter-optimize` | Measures, changes one thing, measures again, and undoes what did not help |
 | `/shipflow:flutter-leaks` | Finds leaks, fixes them and proves they are gone |
+| `/shipflow:flutter-security` | Follows sign-in, network, links, web views, storage and payments the way an attacker would, then fixes and proves it |
 | `/shipflow:flutter-release-check` | Go or no-go for a release, with proof for each check |
 | `/shipflow:flutter-setup` | Adds ShipFlow to your app and lists your screens |
 

@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'security_flows.dart';
+
 enum Risk { high, medium, low }
 
 /// A weakness found by reading the project.
@@ -36,8 +38,11 @@ class SecurityIssue {
   String get place =>
       file == null ? '' : '$file${line == null ? '' : ':$line'}';
 
+  Attacker? get attacker => attackers[id];
+
   Map<String, dynamic> toJson() => {
     'id': id,
+    'attacker': attacker?.title,
     'risk': risk.name,
     'title': title,
     'owasp': owasp,
@@ -60,7 +65,7 @@ const _m8 = 'M8 Security Misconfiguration';
 const _m9 = 'M9 Insecure Data Storage';
 const _m10 = 'M10 Insufficient Cryptography';
 
-const _manifest = 'android/app/src/main/AndroidManifest.xml';
+const androidManifest = 'android/app/src/main/AndroidManifest.xml';
 const _plist = 'ios/Runner/Info.plist';
 
 /// Words that mark a value as confidential. Whole words only, so that
@@ -80,21 +85,22 @@ List<SecurityIssue> reviewSecurity(
 }) {
   final issues = <SecurityIssue>[];
   for (final MapEntry(key: path, value: text) in files.entries) {
-    final code = path.endsWith('.dart') ? _withoutComments(text) : text;
+    final code = path.endsWith('.dart') ? withoutComments(text) : text;
     issues.addAll(_secrets(path, code));
     if (path.endsWith('.dart')) issues.addAll(_dart(path, code));
   }
-  if (files[_manifest] case final text?) {
-    issues.addAll(_androidManifest(_withoutXmlComments(text), files));
+  if (files[androidManifest] case final text?) {
+    issues.addAll(_androidManifest(withoutXmlComments(text), files));
   }
   if (files[_plist] case final text?) {
-    issues.addAll(_infoPlist(_withoutXmlComments(text)));
+    issues.addAll(_infoPlist(withoutXmlComments(text)));
   }
   issues
     ..addAll(_gradle(files))
     ..addAll(_pubspec(files['pubspec.yaml'] ?? ''))
     ..addAll(_builds(files))
-    ..addAll(_tracked(tracked));
+    ..addAll(_tracked(tracked))
+    ..addAll(reviewFlows(files));
 
   return [
     for (final issue in issues)
@@ -118,8 +124,11 @@ Map<String, String> readProject(Directory app) {
   }
 
   for (final path in [
-    'pubspec.yaml', 'pubspec.lock', 'Makefile', _manifest, _plist, //
+    'pubspec.yaml', 'pubspec.lock', 'Makefile', androidManifest, _plist, //
     'android/app/build.gradle', 'android/app/build.gradle.kts',
+    'firestore.rules', 'storage.rules', 'database.rules.json',
+    'firebase/firestore.rules', 'firebase/storage.rules',
+    'firebase/database.rules.json',
   ]) {
     add(File('$root/$path'));
   }
@@ -154,6 +163,8 @@ final _knownKeys = {
   'Stripe secret key': RegExp(r'\b[sr]k_live_[0-9A-Za-z]{16,}'),
   'GitHub token': RegExp(r'\b(?:gh[pousr]_[0-9A-Za-z]{36}|github_pat_\w{40,})'),
   'Slack token': RegExp(r'\bxox[abprs]-[0-9A-Za-z-]{10,}'),
+  'Google OAuth secret': RegExp(r'\bGOCSPX-[\w-]{20,}'),
+  'Mapbox secret token': RegExp(r'\bsk\.eyJ[\w-]{20,}'),
   'SendGrid key': RegExp(r'\bSG\.[\w-]{16,}\.[\w-]{16,}'),
   'OpenAI or Anthropic key': RegExp(r'\bsk-(?:ant-|proj-)[\w-]{20,}'),
 };
@@ -167,7 +178,7 @@ Iterable<SecurityIssue> _secrets(String path, String text) sync* {
         'A $name is part of the code',
         owasp: _m1,
         file: path,
-        line: _lineAt(text, m.start),
+        line: lineAt(text, m.start),
         why:
             'Anyone can unpack the app and read it. Obfuscation does not hide '
             'text.',
@@ -196,7 +207,7 @@ Iterable<SecurityIssue> _secrets(String path, String text) sync* {
       '`${m[1]}` looks like a secret in the code',
       owasp: _m1,
       file: path,
-      line: _lineAt(text, m.start),
+      line: lineAt(text, m.start),
       why: 'Anyone can unpack the app and read it.',
       fix:
           'Keep secrets on your server and give the app short-lived tokens. '
@@ -208,7 +219,7 @@ Iterable<SecurityIssue> _secrets(String path, String text) sync* {
 Iterable<SecurityIssue> _dart(String path, String text) sync* {
   Iterable<(RegExpMatch, int)> find(String pattern) sync* {
     for (final m in RegExp(pattern, caseSensitive: false).allMatches(text)) {
-      yield (m, _lineAt(text, m.start));
+      yield (m, lineAt(text, m.start));
     }
   }
 
@@ -347,7 +358,7 @@ Iterable<SecurityIssue> _dart(String path, String text) sync* {
       'A web view runs scripts and can go to any site',
       owasp: 'M4 Insufficient Input/Output Validation',
       file: path,
-      line: _lineAt(text, script.start),
+      line: lineAt(text, script.start),
       why: 'A link can lead users to a foreign page inside your app.',
       fix:
           'Set a navigation delegate that only allows your own hosts, and open '
@@ -363,12 +374,12 @@ Iterable<SecurityIssue> _androidManifest(
   final application = RegExp(r'<application\b[^>]*>').firstMatch(text);
   if (application == null) return;
   final tag = application[0]!;
-  final line = _lineAt(text, application.start);
+  final line = lineAt(text, application.start);
   final attributeLine = {
     for (final name in ['allowBackup', 'usesCleartextTraffic', 'debuggable'])
       name: switch (text.indexOf('android:$name')) {
         < 0 => line,
-        final at => _lineAt(text, at),
+        final at => lineAt(text, at),
       },
   };
 
@@ -381,7 +392,7 @@ Iterable<SecurityIssue> _androidManifest(
       Risk.medium,
       "Android copies the app's data into backups",
       owasp: _m9,
-      file: _manifest,
+      file: androidManifest,
       line: attributeLine['allowBackup'],
       why:
           'That is the default. Saved sessions can move to other devices, and '
@@ -390,7 +401,7 @@ Iterable<SecurityIssue> _androidManifest(
           'Set android:allowBackup="false", or exclude files with '
           'android:dataExtractionRules.',
       edit: (
-        file: _manifest,
+        file: androidManifest,
         before: explicit ? 'android:allowBackup="true"' : '<application',
         after: explicit
             ? 'android:allowBackup="false"'
@@ -405,14 +416,14 @@ Iterable<SecurityIssue> _androidManifest(
       Risk.high,
       'Android may use unencrypted connections to any server',
       owasp: _m5,
-      file: _manifest,
+      file: androidManifest,
       line: attributeLine['usesCleartextTraffic'],
       why: 'Others on the network can read and change what is sent.',
       fix:
           'Set it to false. Allow single hosts in a network security config if '
           'you must.',
       edit: (
-        file: _manifest,
+        file: androidManifest,
         before: 'android:usesCleartextTraffic="true"',
         after: 'android:usesCleartextTraffic="false"',
         note: 'Native http:// connections stop working, such as web views.',
@@ -425,12 +436,12 @@ Iterable<SecurityIssue> _androidManifest(
       Risk.high,
       'The released app can be debugged',
       owasp: _m8,
-      file: _manifest,
+      file: androidManifest,
       line: attributeLine['debuggable'],
       why: 'Anyone with the phone can read the data of the app.',
       fix: 'Remove android:debuggable. Gradle sets it for debug builds.',
       edit: (
-        file: _manifest,
+        file: androidManifest,
         before: 'android:debuggable="true"',
         after: '',
         note: 'Debug builds stay debuggable.',
@@ -439,7 +450,7 @@ Iterable<SecurityIssue> _androidManifest(
   }
   for (final MapEntry(key: path, value: raw) in files.entries) {
     if (!path.startsWith('android/app/src/main/res/xml/')) continue;
-    final config = _withoutXmlComments(raw);
+    final config = withoutXmlComments(raw);
     final base = RegExp(
       r'<base-config[^>]*cleartextTrafficPermitted="true"',
     ).firstMatch(config);
@@ -450,7 +461,7 @@ Iterable<SecurityIssue> _androidManifest(
       'Android may use unencrypted connections to any server',
       owasp: _m5,
       file: path,
-      line: _lineAt(config, base.start),
+      line: lineAt(config, base.start),
       why: 'Others on the network can read and change what is sent.',
       fix: 'Allow it only in a <domain-config> for the hosts that need it.',
     );
@@ -474,8 +485,8 @@ Iterable<SecurityIssue> _androidManifest(
       Risk.low,
       'Other apps can start ${name ?? 'a ${m[1]}'}',
       owasp: _m8,
-      file: _manifest,
-      line: _lineAt(text, m.start),
+      file: androidManifest,
+      line: lineAt(text, m.start),
       why: 'An exported ${m[1]} without a permission is open to every app.',
       fix:
           'Set android:exported="false" unless other apps need it, and check '
@@ -495,7 +506,7 @@ Iterable<SecurityIssue> _infoPlist(String text) sync* {
     'iOS may use unencrypted connections to any server',
     owasp: _m5,
     file: _plist,
-    line: _lineAt(text, any.start),
+    line: lineAt(text, any.start),
     why:
         'It turns off App Transport Security. Apple asks for a justification '
         'at review.',
@@ -534,7 +545,7 @@ Iterable<SecurityIssue> _gradle(Map<String, String> files) sync* {
       'Release builds are signed with the debug key',
       owasp: _m8,
       file: path,
-      line: _lineAt(text, m.end),
+      line: lineAt(text, m.end),
       why:
           'The password of that key is public. Flutter puts this line into '
           'new projects.',
@@ -601,7 +612,7 @@ Iterable<SecurityIssue> _builds(Map<String, String> files) sync* {
         'Release builds keep the names of classes and functions',
         owasp: _m7,
         file: path,
-        line: _lineAt(text, m.start),
+        line: lineAt(text, m.start),
         why: 'They make it easier to understand the app after unpacking it.',
         fix:
             'Add --obfuscate --split-debug-info=<folder> and keep the folder '
@@ -644,16 +655,16 @@ bool _isIgnored(SecurityIssue issue, Map<String, String> files) {
   ].any((l) => l.contains('shipflow:ignore'));
 }
 
-int _lineAt(String text, int offset) =>
+int lineAt(String text, int offset) =>
     '\n'.allMatches(text.substring(0, offset)).length + 1;
 
 /// Blanks comments but keeps every offset.
-String _withoutComments(String text) => text.replaceAllMapped(
+String withoutComments(String text) => text.replaceAllMapped(
   RegExp(r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|//[^\n]*"""),
   (m) => m[0]!.startsWith('//') ? ' ' * m[0]!.length : m[0]!,
 );
 
-String _withoutXmlComments(String text) => text.replaceAllMapped(
+String withoutXmlComments(String text) => text.replaceAllMapped(
   RegExp('<!--.*?-->', dotAll: true),
   (m) => m[0]!.replaceAll(RegExp(r'[^\n]'), ' '),
 );
@@ -722,12 +733,22 @@ String securityMarkdown(List<SecurityIssue> issues) {
   const icons = {Risk.high: '🔴', Risk.medium: '🟠', Risk.low: '🟡'};
   return [
     '### 🔒 Security: ${issues.length} to look at\n',
+    '| Who could attack | Open doors |\n|---|---|',
+    for (final a in Attacker.values) '| ${a.title} | ${_doors(issues, a)} |',
+    '',
     for (final i in issues)
       '- ${icons[i.risk]} **${i.title}**'
           '${i.place.isEmpty ? '' : ' · `${i.place}`'}  \n'
           '  ${i.why}  \n  _${i.fix}_ (${i.owasp})',
     '',
   ].join('\n');
+}
+
+String _doors(List<SecurityIssue> issues, Attacker attacker) {
+  final open = issues.where((i) => i.attacker == attacker);
+  if (open.isEmpty) return 'none found';
+  final high = open.where((i) => i.risk == Risk.high).length;
+  return '${open.length}${high == 0 ? '' : ' ($high high)'}';
 }
 
 /// A page that needs no network and can be sent around.
@@ -743,18 +764,21 @@ String securityHtml(List<SecurityIssue> issues, {required String app}) {
 @media(prefers-color-scheme:dark){:root{--high:#ff8a80;--medium:#ffb74d;--low:#a9b4c2}}
 body{font:16px/1.5 system-ui,sans-serif;max-width:820px;margin:40px auto;padding:0 20px}
 article{border-top:1px solid var(--line);padding:18px 0}h2{font-size:18px;margin:4px 0}
-p{margin:6px 0}code{overflow-wrap:anywhere}.risk{font-weight:600}
+p{margin:6px 0}code{overflow-wrap:anywhere}table{border-collapse:collapse;width:100%;margin-bottom:28px}
+td{border-top:1px solid var(--line);padding:8px 0}td+td{text-align:right}.risk{font-weight:600}
 .high{color:var(--high)}.medium{color:var(--medium)}.low{color:var(--low)}small{opacity:.75}
 </style>
 <h1>Security of ${escape(app)}</h1>
 <p><b class="high">${count(Risk.high)} high</b>, <b class="medium">${count(Risk.medium)} medium</b>, <b class="low">${count(Risk.low)} low</b></p>
 <p><small>Found by reading the code and settings. It does not replace a penetration test, and it cannot see your server.</small></p>
+<h2>Who could attack</h2>
+<table>${[for (final a in Attacker.values) '<tr><td>${escape(a.title)}<br><small>${escape(a.needs)}</small></td><td>${_doors(issues, a)}</td></tr>'].join()}</table>
 ${issues.isEmpty ? '<p>Nothing found.</p>' : ''}
 ${[for (final i in issues) '<article><span class="risk ${i.risk.name}">${i.risk.name}</span>'
         '<h2>${escape(i.title)}</h2>'
         '${i.place.isEmpty ? '' : '<p><code>${escape(i.place)}</code></p>'}'
         '<p>${escape(i.why)}</p><p><b>Fix:</b> ${escape(i.fix)}</p>'
-        '<small>OWASP Mobile ${escape(i.owasp)}</small></article>'].join('\n')}
+        '<small>${i.attacker == null ? '' : '${escape(i.attacker!.title)} · '}OWASP Mobile ${escape(i.owasp)}</small></article>'].join('\n')}
 </html>
 ''';
 }

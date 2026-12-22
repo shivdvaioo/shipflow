@@ -1,4 +1,5 @@
 import 'package:shipflow_cli/src/security.dart';
+import 'package:shipflow_cli/src/security_flows.dart';
 import 'package:test/test.dart';
 
 const manifestPath = 'android/app/src/main/AndroidManifest.xml';
@@ -139,6 +140,104 @@ buildTypes {
         'unpinned_dependency',
         'not_obfuscated',
       ],
+    );
+  });
+
+  test('finds weak spots in how data moves', () {
+    expect(
+      dart(r"""
+final u = Uri.parse('https://api.shop.ph/me?access_token=$t');
+dio.interceptors.add(LogInterceptor(requestBody: true));
+final key = Key.fromUtf8('my 32 length key................');
+final iv = IV.fromUtf8('0000000000000000');
+db.rawQuery("SELECT * FROM users WHERE name = '$name'");
+db.rawQuery("SELECT * FROM $table WHERE id = ?", [id]);
+final code = await FlutterWebAuth2.authenticate(url: u, callbackUrlScheme: 'shop');
+controller.addJavaScriptChannel('App', onMessageReceived: pay);
+"""),
+      unorderedEquals([
+        'secret_in_url', 'logged_traffic', 'hardcoded_key', 'fixed_iv', //
+        'sql_injection', 'login_without_pkce', 'script_bridge',
+      ]),
+    );
+  });
+
+  test('accepts careful handling of data', () {
+    expect(
+      dart(r"""
+final u = Uri.https('api.shop.ph', '/me');
+if (kDebugMode) dio.interceptors.add(LogInterceptor());
+final key = Key.fromBase64(stored);
+final iv = IV.fromSecureRandom(16);
+final code = await FlutterWebAuth2.authenticate(url: '$u&code_challenge=$c');
+controller.setNavigationDelegate(onlyShop);
+controller.addJavaScriptChannel('App', onMessageReceived: check);
+"""),
+      isEmpty,
+    );
+  });
+
+  test('reads network settings, links and shared files', () {
+    const config = 'android/app/src/main/res/xml/network_security_config.xml';
+    expect(
+      ids({
+        config: """
+<network-security-config>
+  <base-config><trust-anchors><certificates src="user"/></trust-anchors></base-config>
+  <domain-config><domain>shop.ph</domain><pin-set><pin digest="SHA-256">a</pin></pin-set></domain-config>
+</network-security-config>""",
+        'android/app/src/main/res/xml/paths.xml':
+            '<paths><root-path name="all" path="."/></paths>',
+        manifestPath: """
+<application android:allowBackup="false">
+  <activity android:exported="true">
+    <intent-filter>
+      <category android:name="android.intent.category.BROWSABLE"/>
+      <data android:scheme="https" android:host="shop.ph"/>
+    </intent-filter>
+  </activity>
+</application>""",
+      }),
+      unorderedEquals([
+        'user_certificates', 'pins', 'shared_files', 'unverified_link', //
+      ]),
+    );
+    expect(
+      ids({
+        config:
+            '<network-security-config><debug-overrides><trust-anchors>'
+            '<certificates src="user"/></trust-anchors></debug-overrides>'
+            '</network-security-config>',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('finds Firebase rules that let everyone in', () {
+    expect(
+      ids({
+        'firestore.rules': """
+match /{document=**} { allow read, write: if true; }
+match /orders/{id} { allow read: if request.auth.uid == resource.data.owner; }""",
+        'storage.rules':
+            'match /{all=**} { allow read, write: if request.auth != null; }',
+        'database.rules.json': '{"rules": {".read": true}}',
+      }),
+      unorderedEquals(['open_database', 'open_database', 'any_user_database']),
+    );
+  });
+
+  test('says who could attack', () {
+    final issues = reviewSecurity({
+      'lib/a.dart': "get('http://api.shop.ph/v1');",
+    });
+    expect(issues.single.attacker, Attacker.network);
+    expect(
+      securityMarkdown(issues),
+      allOf(
+        contains('| Someone on the same network | 1 |'),
+        contains('| Someone with the phone | none found |'),
+      ),
     );
   });
 

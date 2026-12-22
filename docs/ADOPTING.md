@@ -129,7 +129,8 @@ not receive secrets, so it has to cope with an empty value if you accept them.
 By default the profiler only informs. `--fail-on` turns kinds of findings into
 errors, and `--ignore` hides ones you have accepted. The kinds are `jank`,
 `raster_jank`, `startup`, `low_end`, `growing`, `not_disposed`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
-`oversized_image`, `channel`, `asset`, `slow_request` and `failed_request`.
+`oversized_image`, `channel`, `asset`, `slow_request`, `failed_request`,
+`cleartext_request` and `secret_in_request`.
 
 `ios: true` adds a run on an iOS simulator with the integration tests, leaks
 and rebuilds. Simulators cannot run profile builds, so speed is not measured.
@@ -184,7 +185,16 @@ Both read the code in seconds. `scan` reports what looks wrong; only `profile`
 proves a leak. Silence a line with `// shipflow:ignore`.
 
 `security` follows the [OWASP Mobile Top 10](https://owasp.org/www-project-mobile-top-10/)
-and writes `security/report.html`. In a terminal it offers to make the fixes it
+and writes `security/report.html`. It sorts what it finds by who could use it:
+anyone on the internet, someone on the same network, someone who sends a link,
+another app, or someone with the phone. Besides the code it reads the Android and
+iOS settings and Firebase rules.
+
+`profile` and `record` add what only shows up at run time: requests that really go
+out unencrypted, and tokens inside addresses. Reports name the parameter, never
+the value.
+
+In a terminal `security` offers to make the fixes it
 can: turning off backups and unencrypted traffic, and adding encrypted storage.
 It shows each change and asks first. `--online` also looks up known
 vulnerabilities of your packages, for which it sends their names and versions to

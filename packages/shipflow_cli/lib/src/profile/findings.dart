@@ -434,6 +434,29 @@ Iterable<Finding> _network(List<HttpCall> requests) sync* {
     byUrl.putIfAbsent('${r.method} ${r.url}', () => []).add(r);
   }
   for (final MapEntry(key: call, value: calls) in byUrl.entries) {
+    final uri = Uri.tryParse(calls.first.url);
+    if (uri != null && uri.scheme == 'http' && !_isLocal(uri.host)) {
+      yield Finding(
+        'cleartext_request',
+        Severity.high,
+        'Unencrypted request $call',
+        evidence: 'Sent over http:// while the app was running.',
+        advice:
+            'Use https://. Anyone on the same network can read and change it.',
+      );
+    }
+    final exposed = {for (final c in calls) ...c.exposed};
+    if (exposed.isNotEmpty) {
+      yield Finding(
+        'secret_in_request',
+        Severity.medium,
+        'Confidential data in the address of $call',
+        evidence: 'The address contains ${exposed.join(', ')}.',
+        advice:
+            'Send it in the Authorization header or in the body. Servers and '
+            'proxies write addresses to their logs.',
+      );
+    }
     final slowest = calls.map((c) => c.ms).reduce(max);
     if (slowest >= 1000) {
       yield Finding(
@@ -457,6 +480,12 @@ Iterable<Finding> _network(List<HttpCall> requests) sync* {
     }
   }
 }
+
+bool _isLocal(String host) =>
+    !host.contains('.') ||
+    RegExp(
+      r'^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)|\.local$',
+    ).hasMatch(host);
 
 String _ms(double v) => '${v.toStringAsFixed(1)} ms';
 
