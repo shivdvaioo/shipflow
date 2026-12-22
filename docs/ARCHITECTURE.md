@@ -61,13 +61,15 @@ too narrow. The 12% margin is there to absorb that.
 ## How the profiler works
 
 `shipflow profile` starts a profile build, connects to its Dart VM service
-through `adb forward`, and asks the in-app helper to visit every screen. It
-makes three passes, because the measurements disturb each other:
+and asks the in-app helper to visit every screen. On Android it can launch a
+prebuilt APK with `adb`; every other device goes through `flutter run`. It makes three passes, because the measurements disturb each other:
 
 1. **CPU and frames**, three visits. Reads the sampling profiler per screen and
    the engine's frame timings.
 2. **Widget builds**, one visit with Flutter's build tracing on. Tracing makes
-   builds slower, so no timing is taken from this pass. The raw trace is saved
+   builds slower, so no timing is taken from this pass. Offscreen layers,
+   intrinsic layout passes and platform channel messages come from the same
+   trace. The raw trace is saved
    for [ui.perfetto.dev](https://ui.perfetto.dev).
 3. **Memory**, two heap snapshots after forced garbage collections with five
    visits in between. A class that gains an instance per visit is reported as a
@@ -77,6 +79,11 @@ CPU samples, frame timings and trace events share one clock, which is how they
 are assigned to screens. Each CPU sample is charged to the innermost function
 from your own packages, so a slow `List.sort` shows up under the function that
 called it.
+
+`shipflow record` makes one pass over whatever you do in the app, without the
+helper. Frames come from the events Flutter posts in every profile build. It
+cannot tell screens apart and does not look for leaks, because nothing is
+visited repeatedly.
 
 The rules behind "What to fix" are plain thresholds in
 [`findings.dart`](../packages/shipflow_cli/lib/src/profile/findings.dart).
@@ -91,12 +98,15 @@ The rules behind "What to fix" are plain thresholds in
   long-term direction only.
 - **Actions are pinned to commits**, and release builds do not restore caches
   that other workflows can write to.
-- **iOS builds only on tags**, because macOS runners are expensive.
+- **iOS checks on pull requests are opt-in**, because macOS runners cost ten
+  times as much. Store builds for iOS run on tags.
 
 ## Limits
 
 - Emulators rasterize in software. Raster jank is therefore reported only on
   real devices, and absolute times are not what users see.
 - There is no battery or thermal profiling.
-- Profiling covers Android. iOS is release-only.
+- The gate runs on Android emulators only. iOS simulators run debug builds, so
+  they show leaks, rebuilds and requests but no timings.
+- Speed profiling on a physical iPhone has not been tested yet.
 - Network calls are captured from `dart:io`, not from native plugins.

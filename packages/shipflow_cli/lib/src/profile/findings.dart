@@ -115,16 +115,30 @@ Iterable<Finding> _cpu(ScreenProfile screen) sync* {
 
 Iterable<Finding> _rebuilds(ScreenProfile screen) sync* {
   if (screen.tracedFrames < 10) return;
+  // Widgets nested in each other rebuild equally often and have one cause.
+  final groups = <List<Rebuild>>[];
   for (final r in screen.rebuilds.where((r) => r.isApp)) {
-    final share = r.frames / screen.tracedFrames;
-    if (share < 0.5 || r.builds < 20) continue;
+    if (r.frames / screen.tracedFrames < 0.5 || r.builds < 20) continue;
+    final last = groups.lastOrNull?.first;
+    if (last != null &&
+        r.frames == last.frames &&
+        r.builds >= last.builds * 0.99) {
+      groups.last.add(r);
+    } else {
+      groups.add([r]);
+    }
+  }
+  for (final group in groups) {
+    final r = group.first;
+    final others = group.skip(1).map((r) => r.widget).join(', ');
     yield Finding(
       'rebuild',
       Severity.medium,
       '${r.widget} rebuilds in most frames on ${screen.name}',
       screen: screen.name,
       evidence:
-          '${r.builds} builds, in ${r.frames} of ${screen.tracedFrames} frames.',
+          '${r.builds} builds, in ${r.frames} of ${screen.tracedFrames} frames'
+          '${others.isEmpty ? '' : ', together with $others'}.',
       advice:
           'Listen lower in the tree (ListenableBuilder around the part that '
           'changes), pass static subtrees as `child`, and make them const.',
@@ -208,19 +222,40 @@ Iterable<Finding> _leaks(MemoryProfile memory) sync* {
 }
 
 Iterable<Finding> _size(List<SizeEntry> size) sync* {
-  for (final e in size) {
-    if (e.group != 'Assets' || e.bytes < 300 * 1024) continue;
+  const advice =
+      'Convert images to WebP at the size they are shown, subset fonts, '
+      'or download it on demand.';
+  String kb(int bytes) => '${(bytes / 1024).toStringAsFixed(0)} KB';
+  final assets = [
+    for (final e in size)
+      if (e.group == 'Assets' && e.bytes >= 300 * 1024) e,
+  ]..sort((a, b) => b.bytes.compareTo(a.bytes));
+  final (huge, large) = (
+    assets.where((e) => e.bytes > 1024 * 1024),
+    assets.where((e) => e.bytes <= 1024 * 1024),
+  );
+  for (final e in huge) {
     yield Finding(
       'asset',
-      e.bytes > 1024 * 1024 ? Severity.medium : Severity.low,
+      Severity.medium,
       'Large asset ${e.path.split('/').last}',
-      evidence:
-          '${(e.bytes / 1024).toStringAsFixed(0)} KB in the APK (${e.path}).',
-      advice:
-          'Convert images to WebP at the size they are shown, subset fonts, '
-          'or download it on demand.',
+      evidence: '${kb(e.bytes)} in the app (${e.path}).',
+      advice: advice,
     );
   }
+  if (large.isEmpty) return;
+  final total = large.fold(0, (sum, e) => sum + e.bytes);
+  yield Finding(
+    'asset',
+    Severity.low,
+    large.length == 1
+        ? 'Large asset ${large.first.path.split('/').last}'
+        : '${large.length} assets between 300 KB and 1 MB',
+    evidence:
+        '${kb(total)} in the app, starting with '
+        '${large.take(3).map((e) => e.path).join(', ')}.',
+    advice: advice,
+  );
 }
 
 Iterable<Finding> _network(List<HttpCall> requests) sync* {
@@ -261,7 +296,8 @@ List<Finding> withoutIgnored(List<Finding> findings, List<String> rules) => [
   for (final f in findings)
     if (!rules.any((rule) {
       final [kind, ...text] = rule.split(':');
-      return kind == f.kind && f.title.contains(text.join(':'));
+      return kind == f.kind &&
+          '${f.title} ${f.evidence}'.contains(text.join(':'));
     }))
       f,
 ];

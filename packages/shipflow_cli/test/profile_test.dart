@@ -248,6 +248,33 @@ void main() {
       );
     });
 
+    test('widgets that rebuild together are one finding', () {
+      final cart = screen(
+        tracedFrames: 20,
+        rebuilds: [
+          (widget: 'Button', isApp: true, builds: 1021, frames: 20),
+          (widget: 'Marker', isApp: true, builds: 1020, frames: 20),
+          (widget: 'Section', isApp: true, builds: 160, frames: 20),
+        ],
+      );
+      final found = findProblems(profile(cart: cart));
+      expect(found, hasLength(2));
+      expect(found.first.evidence, contains('together with Marker'));
+      expect(withoutIgnored(found, ['rebuild:Marker']), hasLength(1));
+    });
+
+    test('smaller assets are one finding', () {
+      SizeEntry asset(String name, int kb) =>
+          (group: 'Assets', path: name, bytes: kb * 1024);
+      final found = findProblems(
+        profile(size: [asset('a', 400), asset('font', 4000), asset('b', 500)]),
+      );
+      expect(found.map((f) => f.title), [
+        'Large asset font',
+        '2 assets between 300 KB and 1 MB',
+      ]);
+    });
+
     test('can be ignored by kind and title', () {
       final leaks = findProblems(
         profile(

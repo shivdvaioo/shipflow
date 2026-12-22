@@ -353,6 +353,12 @@ class RecordCommand extends Command<int> {
       await target.close();
     }
     _writeReport(out, profile, options.multiOption('ignore'));
+    if (profile.screens.first.frames.isEmpty) {
+      stderr.writeln(
+        'Warning: the app drew nothing while recording. Scroll, tap or open a '
+        'screen to measure frames.',
+      );
+    }
     return 0;
   }
 }
