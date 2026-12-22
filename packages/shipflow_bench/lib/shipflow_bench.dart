@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
 /// A screen to measure.
@@ -21,6 +22,27 @@ class BenchScreen {
     this.ready,
     this.use,
   });
+
+  /// A screen reached by its route, like a deep link: `/orders/42`.
+  ///
+  /// Works with every router that handles links, including named routes and
+  /// go_router. Leaving follows the link [home], or goes back if it is null.
+  BenchScreen.link(
+    this.name,
+    String location, {
+    String? home,
+    this.ready,
+    this.use,
+  }) : open = (() => _navigate('pushRouteInformation', {
+         'location': location,
+         'state': null,
+       })),
+       close = (() => home == null
+           ? _navigate('popRoute')
+           : _navigate('pushRouteInformation', {
+               'location': home,
+               'state': null,
+             }));
 
   final String name;
 
@@ -39,6 +61,17 @@ class BenchScreen {
   final Future<void> Function()? use;
 }
 
+/// Sends the message the platform sends for a deep link or the back button.
+void _navigate(String method, [Object? arguments]) {
+  ServicesBinding.instance.channelBuffers.push(
+    SystemChannels.navigation.name,
+    SystemChannels.navigation.codec.encodeMethodCall(
+      MethodCall(method, arguments),
+    ),
+    (_) {},
+  );
+}
+
 /// Lets route animations and frame reports finish between measurements.
 const _settle = Duration(milliseconds: 700);
 
@@ -48,18 +81,19 @@ const _timeout = Duration(seconds: 20);
 /// Starts the app with [start], then opens and closes each screen once and
 /// prints the time from [BenchScreen.open] to the first rasterized frame.
 ///
-/// [start] does what the app's `main` does, including asynchronous setup, and
-/// must end up calling `runApp`.
+/// [start] is usually the app's own `main`. It may be asynchronous and may set
+/// up its own binding, zone or splash screen.
 Future<void> runShipflowBench({
   required FutureOr<void> Function() start,
   required List<BenchScreen> screens,
 }) async {
-  final binding = WidgetsFlutterBinding.ensureInitialized();
   final bench = _Bench(screens);
-  binding.addTimingsCallback(bench.frames.addAll);
-
   try {
-    await start();
+    // Not our binding: apps may bring their own subclass or zone.
+    final started = Future.sync(start);
+    final binding = await _bindingOf(started);
+    binding.addTimingsCallback(bench.frames.addAll);
+    await started;
     await binding.waitUntilFirstFrameRasterized;
     final firstFrameAt = Timeline.now;
     await Future<void>.delayed(_settle);
@@ -106,6 +140,20 @@ Future<void> runShipflowBench({
     _report({'done': true});
   } catch (error) {
     _report({'error': '$error'.split('\n').first});
+  }
+}
+
+/// Waits until the app has created its binding.
+Future<WidgetsBinding> _bindingOf(Future<void> started) async {
+  var finished = false;
+  unawaited(started.whenComplete(() => finished = true));
+  while (true) {
+    try {
+      return WidgetsBinding.instance;
+    } catch (_) {
+      if (finished) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
   }
 }
 

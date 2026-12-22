@@ -69,6 +69,11 @@ void main() {
     expect(compare(r).failed, isFalse);
   });
 
+  test('200 ms is too much even when it is a small percentage', () {
+    expect(startup(result([3000, 3000], [3150, 3150])), Verdict.ok);
+    expect(startup(result([3000, 3000], [3250, 3250])), Verdict.regression);
+  });
+
   test('changes below the absolute floor are ignored', () {
     expect(startup(result([20, 20, 20], [28, 28, 28])), Verdict.ok);
   });

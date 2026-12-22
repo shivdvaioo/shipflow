@@ -36,11 +36,12 @@ class Finding {
 /// Rule-based review of a profile, most severe first.
 List<Finding> findProblems(Profile profile) => [
   for (final screen in profile.screens) ...[
-    ..._jank(screen, profile),
-    ..._cpu(screen),
+    if (profile.hasRealTimings) ...[..._jank(screen, profile), ..._cpu(screen)],
     ..._rebuilds(screen),
+    ..._rendering(screen),
   ],
   ..._leaks(profile.memory),
+  ..._images(profile.images),
   ..._size(profile.size),
   ..._network(profile.requests),
 ]..sort((a, b) => a.severity.index.compareTo(b.severity.index));
@@ -131,8 +132,65 @@ Iterable<Finding> _rebuilds(ScreenProfile screen) sync* {
   }
 }
 
+Iterable<Finding> _rendering(ScreenProfile screen) sync* {
+  final frames = max(screen.tracedFrames, 1);
+  if (screen.saveLayers >= 20 && screen.saveLayers / frames >= 1) {
+    yield Finding(
+      'save_layer',
+      Severity.medium,
+      'Offscreen layers in most frames on ${screen.name}',
+      screen: screen.name,
+      evidence: '${screen.saveLayers} saveLayer calls in $frames frames.',
+      advice:
+          'Replace Opacity around images and text with a translucent color or '
+          'FadeTransition, and Clip.antiAliasWithSaveLayer with hardEdge.',
+    );
+  }
+  for (final i in screen.intrinsics) {
+    if (i.count < 50 || i.count / frames < 2) continue;
+    yield Finding(
+      'intrinsics',
+      Severity.medium,
+      '${i.name} is measured twice on ${screen.name}',
+      screen: screen.name,
+      evidence:
+          '${i.count} intrinsic size passes in $frames frames, ${_ms(i.ms)}.',
+      advice:
+          'Avoid IntrinsicHeight and IntrinsicWidth in lists and animations. '
+          'Give the children a fixed size or write a custom layout.',
+    );
+  }
+  for (final c in screen.channels.where((c) => c.count >= 100)) {
+    yield Finding(
+      'channel',
+      Severity.low,
+      'Chatty platform channel ${c.name} on ${screen.name}',
+      screen: screen.name,
+      evidence: '${c.count} messages in one visit.',
+      advice: 'Send one larger message, or cache the answer in Dart.',
+    );
+  }
+}
+
+Iterable<Finding> _images(List<ImageUse> images) sync* {
+  for (final i in images) {
+    final waste = i.decodedBytes - i.shownBytes;
+    if (waste < 1024 * 1024 || i.decodedBytes < 2 * i.shownBytes) continue;
+    yield Finding(
+      'oversized_image',
+      waste > 8 * 1024 * 1024 ? Severity.high : Severity.medium,
+      'Image decoded too large: ${i.source.split('/').last}',
+      evidence:
+          'Decoded at ${i.decoded}, shown at ${i.shown}: '
+          '${(waste / 1024 / 1024).toStringAsFixed(1)} MB wasted.',
+      advice: 'Pass cacheWidth or cacheHeight, or load a smaller file.',
+    );
+  }
+}
+
 Iterable<Finding> _leaks(MemoryProfile memory) sync* {
   // One per visit is the signature of a leak; caches grow once and stop.
+  if (memory.cycles == 0) return; // A recording visits nothing repeatedly.
   for (final g in memory.growth.where((g) => g.isApp)) {
     if (g.instances < memory.cycles) continue;
     yield Finding(

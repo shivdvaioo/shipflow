@@ -24,8 +24,9 @@ flowchart LR
 | `packages/shipflow_cli` | The `shipflow` command: bench, compare, profile, coverage, history, version, changelog |
 | `packages/shipflow_bench` | Small in-app helper that opens each screen and reports timings |
 | `.github/workflows/flutter-quality.yml` | Reusable workflow that other repositories call |
-| `.github/workflows/release.yml` | Tag to signed release |
+| `.github/workflows/flutter-release.yml` | Reusable workflow from tag to signed release |
 | `.github/workflows/self-test.yml` | Weekly proof that the gate and the profiler still catch planted problems |
+| `.github/workflows/compatibility.yml` | Monthly run on Wonderous, a production app |
 | `app` | Sample shop the pipeline runs on |
 
 ## How the gate decides
@@ -47,7 +48,7 @@ discards one warm-up launch and records five cold starts.
 
 A timing fails the build only if all three hold:
 
-1. the median is more than 12% slower;
+1. the median is more than 12% or 200 ms slower;
 2. the difference is at least 10 ms, because 12% of a very fast screen is
    below what an emulator can resolve;
 3. the 95% bootstrap interval of the change excludes zero.

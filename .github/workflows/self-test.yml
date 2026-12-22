@@ -46,7 +46,9 @@ jobs:
       working-directory: app
       application-id: io.github.shivdvaioo.shipflow_demo
       bench-args: --dart-define=SHIPFLOW_FLAWS=true
-      profile-args: --expect cpu,rebuild,leak
+      profile-args: --expect cpu,rebuild,leak,intrinsics
       rounds: 1
       integration-tests: false
+      ios: true
+      ios-profile-args: --expect rebuild,leak,intrinsics
       report-name: flaws

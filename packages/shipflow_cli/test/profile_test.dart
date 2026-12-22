@@ -3,6 +3,7 @@ import 'package:shipflow_cli/src/profile/app_size.dart';
 import 'package:shipflow_cli/src/profile/findings.dart';
 import 'package:shipflow_cli/src/profile/model.dart';
 import 'package:shipflow_cli/src/profile/report.dart';
+import 'package:shipflow_cli/src/profile/target.dart';
 import 'package:test/test.dart';
 import 'package:vm_service/vm_service.dart' hide Frame;
 
@@ -55,15 +56,17 @@ Profile profile({
   List<SizeEntry> size = const [],
   List<HttpCall> requests = const [],
   bool isEmulator = false,
+  bool hasRealTimings = true,
 }) => Profile(
   device: 'test',
   isEmulator: isEmulator,
+  hasRealTimings: hasRealTimings,
   frameBudgetMs: 16.7,
   screens: [cart ?? screen()],
   memory: MemoryProfile(
     heapBytes: 1,
     externalBytes: 1,
-    pssBytes: 1,
+    processBytes: 1,
     cycles: 5,
     allocations: [],
     growth: growth,
@@ -99,6 +102,20 @@ void main() {
       ms: 2.0,
     ));
     expect(cpu.flame.children['main']!.children['Cart.build']!.ms, 2);
+  });
+
+  test('recognizes app code by the file path of compiled builds', () {
+    String resolve(String url) => packageUrl(
+      url,
+      appPackages: app,
+      libraries: {'package:shop/src/cart.dart'},
+    );
+    expect(
+      resolve('file:///home/ci/lib/shop/lib/src/cart.dart'),
+      'package:shop/src/cart.dart',
+    );
+    expect(resolve('file:///home/ci/other/lib/x.dart'), 'x.dart');
+    expect(resolve('dart:core'), 'dart:core');
   });
 
   test('counts builds and the frames they happen in', () {
@@ -164,7 +181,30 @@ void main() {
     expect(sizeGroup('lib/x86_64/libapp.so'), 'Dart code');
     expect(sizeGroup('assets/flutter_assets/a.png'), 'Assets');
     expect(sizeGroup('classes2.dex'), 'Java and Kotlin');
-    expect(sizeGroup('resources.arsc'), 'Android resources');
+    expect(sizeGroup('resources.arsc'), 'Platform resources');
+  });
+
+  test('groups files of an iOS app', () {
+    expect(iosSizeGroup('Frameworks/App.framework/App'), 'Dart code');
+    expect(
+      iosSizeGroup('Frameworks/App.framework/flutter_assets/a.png'),
+      'Assets',
+    );
+    expect(
+      iosSizeGroup('Frameworks/Flutter.framework/Flutter'),
+      'Flutter engine',
+    );
+    expect(iosSizeGroup('Runner'), 'Other native code');
+    expect(iosSizeGroup('Assets.car'), 'Platform resources');
+  });
+
+  test('reads events from flutter run --machine', () {
+    expect(
+      parseDaemonEvent('[{"event":"app.debugPort","params":{}}]')?['event'],
+      'app.debugPort',
+    );
+    expect(parseDaemonEvent('Running pod install...'), isNull);
+    expect(parseDaemonEvent('[{broken'), isNull);
   });
 
   group('findings', () {
@@ -179,6 +219,7 @@ void main() {
       );
       expect(kinds(profile(cart: cart)), ['jank', 'raster_jank']);
       expect(kinds(profile(cart: cart, isEmulator: true)), ['jank']);
+      expect(kinds(profile(cart: cart, hasRealTimings: false)), isEmpty);
     });
 
     test('expensive app functions', () {

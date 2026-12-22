@@ -29,7 +29,12 @@ class Row {
 }
 
 class Limits {
-  const Limits({this.time = 0.12, this.minMs = 10, this.size = 0.05});
+  const Limits({
+    this.time = 0.12,
+    this.minMs = 10,
+    this.maxMs = 200,
+    this.size = 0.05,
+  });
 
   /// Largest allowed relative slowdown.
   final double time;
@@ -37,6 +42,10 @@ class Limits {
   /// Changes smaller than this are ignored. 12% of a 20 ms screen is 2.4 ms,
   /// well below what an emulator can resolve.
   final double minMs;
+
+  /// Largest allowed slowdown in absolute terms. On a slow machine a relative
+  /// limit alone would let a third of a second through.
+  final double maxMs;
 
   /// Largest allowed relative APK growth.
   final double size;
@@ -79,8 +88,8 @@ class Report {
       ..writeln(
         '<sub>Medians of $samples cold starts per build, base and head '
         'interleaved on one $device. Fails when a metric is more than '
-        '${_plain(limits.time)} and ${limits.minMs.toStringAsFixed(0)} ms '
-        'slower and the interval excludes zero, or the APK grows more than '
+        '${_plain(limits.time)} (at least ${limits.minMs.toStringAsFixed(0)} ms) '
+        'or ${limits.maxMs.toStringAsFixed(0)} ms slower and the interval excludes zero, or the APK grows more than '
         '${_plain(limits.size)}.</sub>',
       );
     return out.toString();
@@ -140,15 +149,16 @@ Row _compareTimes(
   final base = median(before);
   final head = median(after);
   final interval = bootstrapDelta(before, after);
-  final delta = head / base - 1;
-  final matters = (head - base).abs() >= limits.minMs;
+  final change = head - base;
+  // Within the limits, or too small for the device to resolve.
+  final small =
+      change.abs() < limits.minMs ||
+      change.abs() <= limits.time * base && change.abs() < limits.maxMs;
 
-  final verdict = switch (delta) {
-    _ when !matters => Verdict.ok,
-    > 0 when delta > limits.time =>
-      interval.low > 0 ? Verdict.regression : Verdict.inconclusive,
-    < 0 when -delta > limits.time && interval.high < 0 => Verdict.improvement,
-    _ => Verdict.ok,
+  final verdict = switch (change) {
+    _ when small => Verdict.ok,
+    > 0 => interval.low > 0 ? Verdict.regression : Verdict.inconclusive,
+    _ => interval.high < 0 ? Verdict.improvement : Verdict.ok,
   };
   return Row(metric, verdict, base: base, head: head, interval: interval);
 }

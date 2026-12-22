@@ -8,10 +8,13 @@ typedef Window = ({int from, int to});
 bool isAppUrl(String? url, Set<String> appPackages) =>
     url != null && appPackages.any((p) => url.startsWith('package:$p/'));
 
-/// Aggregates CPU [batches] of the same screen into one averaged profile.
+/// Aggregates CPU [batches] into one profile, averaged over [visits] (one per
+/// batch by default).
 CpuProfile analyzeCpu(
   List<CpuSamples> batches, {
   required Set<String> appPackages,
+  Set<String> libraries = const {},
+  int? visits,
 }) {
   final flame = FlameNode('all');
   final self = <String, FunctionCost>{};
@@ -20,13 +23,20 @@ CpuProfile analyzeCpu(
   for (final batch in batches) {
     final functions = [
       for (final f in batch.functions ?? <ProfileFunction>[])
-        (
-          name: functionName(f.function),
-          url: f.resolvedUrl ?? '',
-          isApp: isAppUrl(f.resolvedUrl, appPackages),
-        ),
+        () {
+          final url = packageUrl(
+            f.resolvedUrl ?? '',
+            appPackages: appPackages,
+            libraries: libraries,
+          );
+          return (
+            name: functionName(f.function),
+            url: url,
+            isApp: isAppUrl(url, appPackages),
+          );
+        }(),
     ];
-    final ms = (batch.samplePeriod ?? 1000) / 1000 / batches.length;
+    final ms = (batch.samplePeriod ?? 1000) / 1000 / (visits ?? batches.length);
 
     void charge(
       Map<String, FunctionCost> to,
@@ -64,6 +74,27 @@ CpuProfile analyzeCpu(
   );
 }
 
+/// Turns the file path that compiled builds report for app code back into its
+/// `package:` address, using the [libraries] the app is known to contain.
+String packageUrl(
+  String url, {
+  required Set<String> appPackages,
+  required Set<String> libraries,
+}) {
+  if (!url.startsWith('file:')) return url;
+  for (
+    var at = url.indexOf('/lib/');
+    at >= 0;
+    at = url.indexOf('/lib/', at + 1)
+  ) {
+    for (final package in appPackages) {
+      final candidate = 'package:$package/${url.substring(at + 5)}';
+      if (libraries.contains(candidate)) return candidate;
+    }
+  }
+  return url.split('/').last;
+}
+
 /// `Class.method` for Dart functions, including the parents of closures.
 String functionName(Object? function) => switch (function) {
   FuncRef(:final name, :final owner) => switch (owner) {
@@ -72,7 +103,8 @@ String functionName(Object? function) => switch (function) {
     FuncRef() => '${functionName(owner)}.$name',
     _ => name ?? '?',
   },
-  NativeFunction(:final name) => name ?? 'native',
+  // Unresolved native code looks like `[Native] /data/app/.../libx.so+0x1f`.
+  NativeFunction(:final name) => (name ?? 'native').split('/').last,
   _ => '?',
 };
 
@@ -126,6 +158,85 @@ String functionName(Object? function) => switch (function) {
       ),
   ]..sort((a, b) => b.builds.compareTo(a.builds));
   return (rebuilds: rebuilds, frames: starts.length);
+}
+
+/// Counts trace events inside [window] whose name [label] maps to a name,
+/// longest total first. Handles synchronous (B/E) and asynchronous (b/e) spans.
+List<Counted> countSpans(
+  List<Map<String, dynamic>> events,
+  Window window,
+  String? Function(String name) label,
+) {
+  final counts = <String, int>{};
+  final micros = <String, int>{};
+  final open = <Object?, List<(String?, int)>>{};
+  final ordered = events.where((e) => e['ts'] is int).toList()
+    ..sort((a, b) => (a['ts'] as int).compareTo(b['ts'] as int));
+  for (final event in ordered) {
+    final at = event['ts'] as int;
+    if (at < window.from || at > window.to) continue;
+    final phase = event['ph'];
+    if (phase == 'X') {
+      if (label('${event['name']}') case final name?) {
+        counts[name] = (counts[name] ?? 0) + 1;
+        micros[name] = (micros[name] ?? 0) + (event['dur'] as int? ?? 0);
+      }
+      continue;
+    }
+    // Async spans may overlap, so they are matched by id instead of nesting.
+    final async = phase == 'b' || phase == 'e';
+    final key = async ? 'async ${event['id']}' : event['tid'];
+    final stack = open.putIfAbsent(key, () => []);
+    if (phase == 'B' || phase == 'b') {
+      stack.add((label('${event['name']}'), at));
+    } else if ((phase == 'E' || phase == 'e') && stack.isNotEmpty) {
+      final (name, start) = stack.removeLast();
+      if (name == null) continue;
+      counts[name] = (counts[name] ?? 0) + 1;
+      micros[name] = (micros[name] ?? 0) + at - start;
+    }
+  }
+  return [
+    for (final MapEntry(key: name, value: count) in counts.entries)
+      (name: name, count: count, ms: micros[name]! / 1000),
+  ]..sort((a, b) => b.count.compareTo(a.count));
+}
+
+String? saveLayerSpan(String name) =>
+    name == 'Canvas::saveLayer' ? 'saveLayer' : null;
+
+String? intrinsicsSpan(String name) => name.endsWith(' intrinsics')
+    ? name.substring(0, name.length - ' intrinsics'.length)
+    : null;
+
+String? channelSpan(String name) {
+  const prefix = 'Platform Channel send ';
+  return name.startsWith(prefix) ? name.substring(prefix.length) : null;
+}
+
+/// Merges `Flutter.ImageSizesForFrame` events, keeping the largest use of each
+/// image.
+List<ImageUse> analyzeImages(Iterable<Map<String, dynamic>> events) {
+  final images = <String, ImageUse>{};
+  String pixels(Map<String, dynamic> size) =>
+      '${(size['width'] as num).round()} × ${(size['height'] as num).round()}';
+  for (final event in events) {
+    for (final info in event.values.whereType<Map<String, dynamic>>()) {
+      // Queries of image URLs may hold tokens, and reports get shared.
+      final source = '${info['source']}'.split('?').first;
+      final shownBytes = (info['displaySizeInBytes'] as num).toInt();
+      if (shownBytes <= (images[source]?.shownBytes ?? -1)) continue;
+      images[source] = (
+        source: source,
+        shown: pixels(info['displaySize'] as Map<String, dynamic>),
+        decoded: pixels(info['imageSize'] as Map<String, dynamic>),
+        shownBytes: shownBytes,
+        decodedBytes: (info['decodedSizeInBytes'] as num).toInt(),
+      );
+    }
+  }
+  return images.values.toList()
+    ..sort((a, b) => b.decodedBytes.compareTo(a.decodedBytes));
 }
 
 /// Milliseconds inside [window] spent collecting garbage.

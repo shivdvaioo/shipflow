@@ -8,9 +8,12 @@ import 'package:shipflow_cli/src/compare.dart';
 import 'package:shipflow_cli/src/coverage.dart';
 import 'package:shipflow_cli/src/device.dart';
 import 'package:shipflow_cli/src/history.dart';
+import 'package:shipflow_cli/src/init.dart';
 import 'package:shipflow_cli/src/profile/collector.dart';
 import 'package:shipflow_cli/src/profile/findings.dart';
+import 'package:shipflow_cli/src/profile/model.dart';
 import 'package:shipflow_cli/src/profile/report.dart';
+import 'package:shipflow_cli/src/profile/target.dart';
 import 'package:shipflow_cli/src/release.dart';
 import 'package:shipflow_cli/src/result.dart';
 
@@ -24,6 +27,8 @@ Future<void> main(List<String> args) async {
         ..addCommand(BenchCommand())
         ..addCommand(CompareCommand())
         ..addCommand(ProfileCommand())
+        ..addCommand(RecordCommand())
+        ..addCommand(InitCommand())
         ..addCommand(CoverageCommand())
         ..addCommand(HistoryCommand())
         ..addCommand(VersionCommand())
@@ -92,6 +97,7 @@ class CompareCommand extends Command<int> {
     argParser
       ..addOption('threshold', defaultsTo: '12', help: 'Allowed slowdown in %.')
       ..addOption('min-ms', defaultsTo: '10', help: 'Ignore smaller changes.')
+      ..addOption('max-ms', defaultsTo: '200', help: 'Never allow more.')
       ..addOption(
         'size-threshold',
         defaultsTo: '5',
@@ -117,6 +123,7 @@ class CompareCommand extends Command<int> {
       limits: Limits(
         time: number('threshold') / 100,
         minMs: number('min-ms'),
+        maxMs: number('max-ms'),
         size: number('size-threshold') / 100,
       ),
     );
@@ -133,8 +140,18 @@ class ProfileCommand extends Command<int> {
   ProfileCommand() {
     _addDeviceOptions(argParser);
     argParser
-      ..addOption('apk', mandatory: true, help: 'Profile APK to inspect.')
-      ..addOption('package', mandatory: true, help: 'Android application id.')
+      ..addSeparator('Either a prebuilt Android app:')
+      ..addOption('apk', help: 'Profile APK to inspect.')
+      ..addOption('package', help: 'Android application id.')
+      ..addSeparator('or any device from `flutter devices`, such as an iPhone:')
+      ..addOption('device', abbr: 'd', help: 'Device id or name.')
+      ..addOption(
+        'target',
+        abbr: 't',
+        defaultsTo: 'benchmark/main.dart',
+        help: 'Entry point to build. Arguments after -- go to `flutter run`.',
+      )
+      ..addSeparator('Options:')
       ..addMultiOption(
         'app-package',
         help:
@@ -169,29 +186,19 @@ class ProfileCommand extends Command<int> {
     final options = argResults!;
     final out = Directory(options.option('out')!)..createSync(recursive: true);
     final appPackages = options.multiOption('app-package').toSet();
-    final profile = await ProfileCollector(
-      _device(options),
-      package: options.option('package')!,
-      appPackages: appPackages.isEmpty ? {_pubspecName()} : appPackages,
-    ).collect(options.option('apk')!, tracePath: '${out.path}/trace.pftrace');
+    final target = await _start(options);
+    final Profile profile;
+    try {
+      profile = await ProfileCollector(
+        target,
+        appPackages: appPackages.isEmpty ? {_pubspecName()} : appPackages,
+        timeout: Duration(seconds: int.parse(options.option('timeout')!)),
+      ).collect(tracePath: '${out.path}/trace.pftrace');
+    } finally {
+      await target.close();
+    }
 
-    final findings = withoutIgnored(
-      findProblems(profile),
-      options.multiOption('ignore'),
-    );
-    final json = {
-      ...profile.toJson(),
-      'findings': [for (final f in findings) f.toJson()],
-    };
-    final markdown = findingsMarkdown(findings);
-    File('${out.path}/profile.json').writeAsStringSync(jsonEncode(json));
-    File('${out.path}/report.html').writeAsStringSync(reportHtml(json));
-    File('${out.path}/summary.md').writeAsStringSync(markdown);
-    stdout
-      ..writeln('\n$markdown')
-      ..writeln('Report: ${File('${out.path}/report.html').absolute.path}')
-      ..writeln('Trace:  open ${out.path}/trace.pftrace in ui.perfetto.dev');
-
+    final findings = _writeReport(out, profile, options.multiOption('ignore'));
     final found = {for (final f in findings) f.kind};
     final missing = options.multiOption('expect').toSet().difference(found);
     if (missing.isNotEmpty) {
@@ -209,16 +216,195 @@ class ProfileCommand extends Command<int> {
     return 0;
   }
 
-  String _pubspecName() {
-    final file = File('pubspec.yaml');
-    final match = file.existsSync()
-        ? RegExp(
-            r'^name:\s*(\w+)',
-            multiLine: true,
-          ).firstMatch(file.readAsStringSync())
-        : null;
-    return match?[1] ??
-        usageException('Run this next to pubspec.yaml or pass --app-package.');
+  Future<ProfileTarget> _start(ArgResults options) async {
+    final apk = options.option('apk'), package = options.option('package');
+    if (options.option('device') case final device?) {
+      if (apk != null) usageException('Pass either --apk or --device.');
+      return FlutterRunTarget.start(
+        deviceId: device,
+        target: options.option('target')!,
+        buildArgs: options.rest,
+      );
+    }
+    if (apk == null || package == null) {
+      usageException('Pass --apk and --package, or --device.');
+    }
+    return ApkTarget.start(_device(options), apk: apk, package: package);
+  }
+}
+
+/// Name of the app in the current directory, i.e. the package to call "yours".
+String _pubspecName() {
+  final file = File('pubspec.yaml');
+  final match = file.existsSync()
+      ? RegExp(
+          r'^name:\s*(\w+)',
+          multiLine: true,
+        ).firstMatch(file.readAsStringSync())
+      : null;
+  if (match == null) {
+    throw const FormatException(
+      'run this next to pubspec.yaml or pass --app-package',
+    );
+  }
+  return match[1]!;
+}
+
+List<Finding> _writeReport(
+  Directory out,
+  Profile profile,
+  List<String> ignore,
+) {
+  final findings = withoutIgnored(findProblems(profile), ignore);
+  final json = {
+    ...profile.toJson(),
+    'findings': [for (final f in findings) f.toJson()],
+  };
+  final markdown = findingsMarkdown(findings);
+  File('${out.path}/profile.json').writeAsStringSync(jsonEncode(json));
+  File('${out.path}/report.html').writeAsStringSync(reportHtml(json));
+  File('${out.path}/summary.md').writeAsStringSync(markdown);
+  stdout
+    ..writeln('\n$markdown')
+    ..writeln('Report: ${File('${out.path}/report.html').absolute.path}')
+    ..writeln('Trace:  open ${out.path}/trace.pftrace in ui.perfetto.dev');
+  return findings;
+}
+
+class RecordCommand extends Command<int> {
+  RecordCommand() {
+    argParser
+      ..addOption('device', abbr: 'd', help: 'Device id or name.')
+      ..addOption(
+        'target',
+        abbr: 't',
+        defaultsTo: 'lib/main.dart',
+        help: 'Entry point to build. Arguments after -- go to `flutter run`.',
+      )
+      ..addOption(
+        'uri',
+        help: 'VM service address of an app that is already running.',
+      )
+      ..addOption(
+        'seconds',
+        help: 'Record for a fixed time instead of waiting for Enter.',
+      )
+      ..addFlag(
+        'track-builds',
+        negatable: false,
+        help: 'Also count widget rebuilds. Makes frames slower.',
+      )
+      ..addMultiOption('app-package', help: 'Dart packages that are your code.')
+      ..addMultiOption('ignore', splitCommas: false, help: 'See `profile`.')
+      ..addOption('out', defaultsTo: 'profile', help: 'Output directory.');
+  }
+
+  @override
+  final name = 'record';
+  @override
+  final description =
+      'Profile any app while you use it. Needs no changes to the app.';
+
+  @override
+  Future<int> run() async {
+    final options = argResults!;
+    final uri = options.option('uri'), device = options.option('device');
+    if ((uri == null) == (device == null)) {
+      usageException('Pass either --device or --uri.');
+    }
+    final packages = options.multiOption('app-package').toSet();
+    final seconds = options.option('seconds');
+    final out = Directory(options.option('out')!)..createSync(recursive: true);
+    final target = uri != null
+        ? AttachedTarget(Uri.parse(uri))
+        : await FlutterRunTarget.start(
+            deviceId: device!,
+            target: options.option('target')!,
+            buildArgs: options.rest,
+          );
+    final Profile profile;
+    try {
+      final input = stdin.asBroadcastStream();
+      if (seconds == null) {
+        stdout.writeln('Go to the screen to profile, then press Enter.');
+        await input.first;
+      }
+      profile =
+          await ProfileCollector(
+            target,
+            appPackages: packages.isEmpty ? {_pubspecName()} : packages,
+          ).record(
+            tracePath: '${out.path}/trace.pftrace',
+            trackBuilds: options.flag('track-builds'),
+            stop: () {
+              if (seconds != null) {
+                stdout.writeln('Recording for $seconds seconds.');
+                return Future<void>.delayed(
+                  Duration(seconds: int.parse(seconds)),
+                );
+              }
+              stdout.writeln(
+                'Recording. Use the app, then press Enter to stop.',
+              );
+              return input.first;
+            },
+          );
+    } finally {
+      await target.close();
+    }
+    _writeReport(out, profile, options.multiOption('ignore'));
+    return 0;
+  }
+}
+
+class InitCommand extends Command<int> {
+  InitCommand() {
+    argParser.addOption(
+      'ref',
+      defaultsTo: 'main',
+      help: 'ShipFlow tag or commit to pin.',
+    );
+  }
+
+  @override
+  final name = 'init';
+  @override
+  final description =
+      'Set up ShipFlow in the app in this folder, without changing its code.';
+
+  @override
+  Future<int> run() async {
+    final app = AppInfo.read(Directory.current, _pubspecName());
+    final files = scaffold(app, ref: argResults!.option('ref')!);
+    for (final MapEntry(key: path, value: content) in files.entries) {
+      final file = File(path);
+      if (file.existsSync()) {
+        stdout.writeln('kept     $path (already exists)');
+        continue;
+      }
+      file
+        ..createSync(recursive: true)
+        ..writeAsStringSync(content);
+      stdout.writeln('created  $path');
+    }
+    if (!File('pubspec.yaml').readAsStringSync().contains('shipflow_bench')) {
+      final result = await Process.run('flutter', [
+        'pub', 'add', //
+        'dev:shipflow_bench:${jsonEncode({
+          'git': {'url': shipflowUrl, 'path': 'packages/shipflow_bench', 'ref': argResults!.option('ref')},
+        })}',
+      ]);
+      if (result.exitCode != 0) {
+        stderr.writeln('${result.stdout}${result.stderr}');
+        return 2;
+      }
+      stdout.writeln('added    shipflow_bench to dev_dependencies');
+    }
+    stdout.writeln(
+      '\nNext: list the screens to measure in benchmark/main.dart, then run\n'
+      '  shipflow profile --device <id from `flutter devices`>',
+    );
+    return 0;
   }
 }
 

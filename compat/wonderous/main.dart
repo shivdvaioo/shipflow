@@ -1,42 +1,18 @@
-import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:shipflow_bench/shipflow_bench.dart';
-import 'package:wonders/common_libs.dart';
+import 'package:wonders/main.dart' as app;
 
 /// Benchmarks an app ShipFlow was not written for: gskinner's Wonderous, with
-/// asynchronous startup behind a native splash screen, GoRouter, dependency
-/// injection and about 30 plugins.
-void main() {
-  final splash = WidgetsFlutterBinding.ensureInitialized();
-
-  BenchScreen screen(String name, String Function() path) => BenchScreen(
-    name,
-    open: () => appRouter.go(path()),
-    close: () => appRouter.go(ScreenPaths.home),
-  );
-
-  runShipflowBench(
-    // The same steps as Wonderous' own main().
-    start: () async {
-      FlutterNativeSplash.preserve(widgetsBinding: splash);
-      GoRouter.optionURLReflectsImperativeAPIs = true;
-      registerSingletons();
-      runApp(WondersApp());
-      await appLogic.bootstrap();
-      // Skip the introduction that a fresh install shows.
-      settingsLogic.hasCompletedOnboarding.value = true;
-      appRouter.go(ScreenPaths.home);
-      FlutterNativeSplash.remove();
-    },
-    screens: [
-      screen(
-        'details',
-        () => ScreenPaths.wonderDetails(WonderType.colosseum, tabIndex: 0),
-      ),
-      screen(
-        'gallery',
-        () => ScreenPaths.wonderDetails(WonderType.colosseum, tabIndex: 1),
-      ),
-      screen('timeline', () => '${ScreenPaths.home}/timeline?type=colosseum'),
-    ],
-  );
-}
+/// asynchronous startup behind a native splash screen, go_router, dependency
+/// injection and about 30 packages. The app itself is not changed.
+void main() => runShipflowBench(
+  start: app.main,
+  screens: [
+    BenchScreen.link('details', '/home/wonder/colosseum?t=0', home: '/home'),
+    BenchScreen.link('gallery', '/home/wonder/colosseum?t=1', home: '/home'),
+    BenchScreen.link(
+      'timeline',
+      '/home/timeline?type=colosseum',
+      home: '/home',
+    ),
+  ],
+);

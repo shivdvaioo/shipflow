@@ -3,15 +3,21 @@ class Profile {
   Profile({
     required this.device,
     required this.isEmulator,
+    this.hasRealTimings = true,
     required this.frameBudgetMs,
     required this.screens,
     required this.memory,
     required this.size,
     required this.requests,
+    this.images = const [],
   });
 
   final String device;
   final bool isEmulator;
+
+  /// False on the iOS simulator, which only runs debug builds. Times are then
+  /// neither reported nor judged.
+  final bool hasRealTimings;
   final double frameBudgetMs;
 
   /// Startup first, then every benchmark screen.
@@ -19,11 +25,13 @@ class Profile {
   final MemoryProfile memory;
   final List<SizeEntry> size;
   final List<HttpCall> requests;
+  final List<ImageUse> images;
 
   Map<String, dynamic> toJson() => {
     'schema': 1,
     'device': device,
     'isEmulator': isEmulator,
+    'hasRealTimings': hasRealTimings,
     'frameBudgetMs': frameBudgetMs,
     'screens': [for (final s in screens) s.toJson()],
     'memory': memory.toJson(),
@@ -34,6 +42,16 @@ class Profile {
     'requests': [
       for (final r in requests)
         {'method': r.method, 'url': r.url, 'status': r.status, 'ms': r.ms},
+    ],
+    'images': [
+      for (final i in images)
+        {
+          'source': i.source,
+          'shown': i.shown,
+          'decoded': i.decoded,
+          'shownBytes': i.shownBytes,
+          'decodedBytes': i.decodedBytes,
+        },
     ],
   };
 }
@@ -47,10 +65,13 @@ class ScreenProfile {
     required this.rebuilds,
     required this.tracedFrames,
     this.gcMs = 0,
+    this.saveLayers = 0,
+    this.intrinsics = const [],
+    this.channels = const [],
   });
 
   final String name;
-  final double firstFrameMs;
+  final double? firstFrameMs;
   final List<Frame> frames;
   final CpuProfile cpu;
   final List<Rebuild> rebuilds;
@@ -60,6 +81,15 @@ class ScreenProfile {
 
   /// Time spent in garbage collection during the traced visit.
   final double gcMs;
+
+  /// Offscreen buffers the renderer had to allocate in the traced visit.
+  final int saveLayers;
+
+  /// Extra measuring passes by render object, e.g. from IntrinsicHeight.
+  final List<Counted> intrinsics;
+
+  /// Messages between Dart and native code by channel and method.
+  final List<Counted> channels;
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -79,6 +109,14 @@ class ScreenProfile {
     ],
     'tracedFrames': tracedFrames,
     'gcMs': gcMs,
+    'saveLayers': saveLayers,
+    'intrinsics': [
+      for (final i in intrinsics)
+        {'name': i.name, 'count': i.count, 'ms': i.ms},
+    ],
+    'channels': [
+      for (final c in channels) {'name': c.name, 'count': c.count, 'ms': c.ms},
+    ],
   };
 }
 
@@ -86,6 +124,17 @@ typedef Frame = ({double buildMs, double rasterMs});
 
 /// How often a widget class was built, and in how many distinct frames.
 typedef Rebuild = ({String widget, bool isApp, int builds, int frames});
+
+typedef Counted = ({String name, int count, double ms});
+
+/// An image as decoded in memory and as shown, sizes in physical pixels.
+typedef ImageUse = ({
+  String source,
+  String shown,
+  String decoded,
+  int shownBytes,
+  int decodedBytes,
+});
 
 typedef SizeEntry = ({String group, String path, int bytes});
 typedef HttpCall = ({String method, String url, int? status, double ms});
@@ -153,7 +202,7 @@ class MemoryProfile {
   MemoryProfile({
     required this.heapBytes,
     required this.externalBytes,
-    required this.pssBytes,
+    required this.processBytes,
     required this.cycles,
     required this.allocations,
     required this.growth,
@@ -162,8 +211,8 @@ class MemoryProfile {
   final int heapBytes;
   final int externalBytes;
 
-  /// Android's proportional set size for the whole process.
-  final int pssBytes;
+  /// Whole process: Android's proportional set size, resident size elsewhere.
+  final int processBytes;
 
   /// Visits to every screen between the two heap snapshots.
   final int cycles;
@@ -173,7 +222,7 @@ class MemoryProfile {
   Map<String, dynamic> toJson() => {
     'heapBytes': heapBytes,
     'externalBytes': externalBytes,
-    'pssBytes': pssBytes,
+    'processBytes': processBytes,
     'cycles': cycles,
     'allocations': [
       for (final a in allocations.take(40))

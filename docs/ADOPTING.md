@@ -1,87 +1,147 @@
 # Using ShipFlow in your app
 
-## 1. Describe your screens
+Three levels, each useful on its own. None of them changes your app's code.
 
-Add the helper to `pubspec.yaml`:
+| You want | You do |
+|---|---|
+| To find out why a screen is slow | `shipflow record`, no setup |
+| Repeatable reports | `shipflow init` and a list of routes |
+| Pull requests that cannot get slower | Commit the workflow `init` created |
 
-```yaml
-dev_dependencies:
-  shipflow_bench:
-    git:
-      url: https://github.com/shivdvaioo/shipflow
-      path: packages/shipflow_bench
-```
-
-Create `benchmark/main.dart`. It is a second entry point, so nothing from it
-ends up in the app you ship:
-
-```dart
-import 'package:flutter/material.dart';
-import 'package:my_app/app.dart';
-import 'package:shipflow_bench/shipflow_bench.dart';
-
-void main() {
-  final navigator = GlobalKey<NavigatorState>();
-  runShipflowBench(
-    start: () => runApp(MyApp(navigatorKey: navigator)),
-    screens: [
-      BenchScreen(
-        'settings',
-        open: () => navigator.currentState!.pushNamed('/settings'),
-        close: () => navigator.currentState!.pop(),
-        // Optional: what a user does there. Profiled, but not gated.
-        use: () => Future.delayed(const Duration(seconds: 1)),
-      ),
-    ],
-  );
-}
-```
-
-Use fake data where you can. A benchmark that waits for a real server measures
-the server.
-
-## 2. Add the workflow
-
-```yaml
-# .github/workflows/quality.yml
-name: Quality
-on: pull_request
-permissions:
-  contents: read
-  pull-requests: write
-jobs:
-  quality:
-    uses: shivdvaioo/shipflow/.github/workflows/flutter-quality.yml@main
-    with:
-      application-id: com.example.my_app
-      base-ref: ${{ github.event.pull_request.base.sha }}
-```
-
-Pin a tag or commit instead of `main`, and pass the same value as
-`shipflow-ref`. All options are listed at the top of
-[`flutter-quality.yml`](../.github/workflows/flutter-quality.yml). The first
-pull request has no benchmark to compare with and is not gated.
-
-## 3. Profile on your machine
+Install the tool once:
 
 ```sh
 dart pub global activate --source git https://github.com/shivdvaioo/shipflow \
   --git-path packages/shipflow_cli
-
-flutter build apk --profile -t benchmark/main.dart
-shipflow profile --apk build/app/outputs/flutter-apk/app-profile.apk \
-  --package com.example.my_app
 ```
 
-This installs the build on the connected device, replacing the installed app
-**and its data**. Open `profile/report.html` when it is done.
+## Record any app
+
+```sh
+cd my_app
+shipflow record --device "My iPhone"
+```
+
+This builds your normal app in profile mode. Go to the slow screen, press
+Enter, use it, press Enter again, and open `profile/report.html`. Arguments
+after `--` go to `flutter run`, for example `-- --flavor dev`. To attach to an
+app that is already running in profile mode, pass `--uri` with the VM service
+address that `flutter run` prints.
+
+## 1. Describe your screens
+
+```sh
+cd my_app        # in a monorepo: the folder with the app's pubspec.yaml
+shipflow init
+```
+
+`init` reads the application id, flavors, pinned Flutter version and routes, and
+creates `benchmark/main.dart` and `.github/workflows/shipflow.yml`. It never
+overwrites a file. Then list your screens:
+
+```dart
+void main() => runShipflowBench(
+  start: app.main, // your real main(), with everything it sets up
+  screens: [
+    BenchScreen.link('orders', '/orders', home: '/'),
+  ],
+);
+```
+
+Links go through the same path as deep links, so they work with named routes,
+go_router and other routers. For screens without a route use
+`BenchScreen(name, open: ..., close: ...)`, as the [sample app](../app/benchmark/main.dart)
+does. Add `use:` to scroll or tap while profiling.
+
+If your app needs a login, start it with a test account or a fake session:
+`start: () { useFakeSession(); return app.main(); }`.
+
+If a screen shows a placeholder first, pass `ready` with a future that
+completes when the content is there. That adds a second gated metric,
+`screen.<name>.ready`.
+
+Use fake data where you can. A benchmark that waits for a real
+server measures the server.
+
+## 2. Turn on the workflow
+
+Commit the generated `.github/workflows/shipflow.yml`.
+
+Use a tag or commit instead of `main` (`shipflow init --ref v1.0.0`). All options are listed at the top of
+[`flutter-quality.yml`](../.github/workflows/flutter-quality.yml). The first
+pull request has no benchmark to compare with and is not gated.
+
+### Larger apps
+
+```yaml
+    with:
+      application-id: com.example.my_app.staging
+      flavor: staging
+      build-args: --dart-define-from-file=config/ci.json
+      setup: |
+        base64 --decode <<< "$SETUP_SECRETS" > android/app/google-services.json
+        dart run build_runner build --delete-conflicting-outputs
+      launch-timeout: 120
+      test-devices: '[{"api": 29, "profile": "Nexus 5X"}, {"api": 35, "profile": "pixel_tablet"}]'
+      profile-args: --fail-on leak --ignore "rebuild:Ticker"
+    secrets:
+      SETUP_SECRETS: ${{ secrets.GOOGLE_SERVICES_BASE64 }}
+```
+
+`setup` runs in the app folder before every build. Pull requests from forks do
+not receive secrets, so it has to cope with an empty value if you accept them.
+
+By default the profiler only informs. `--fail-on` turns kinds of findings into
+errors, and `--ignore` hides ones you have accepted. The kinds are `jank`,
+`raster_jank`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
+`oversized_image`, `channel`, `asset`, `slow_request` and `failed_request`.
+
+`ios: true` adds a run on an iOS simulator with the integration tests, leaks
+and rebuilds. Simulators cannot run profile builds, so speed is not measured.
+
+## 3. Profile on your machine
+
+```sh
+shipflow profile --device "My iPhone"   # any name from `flutter devices`
+```
+
+Open `profile/report.html` when it is done. `profile/profile.json` has the same
+data for scripts and coding agents.
+
+Use a real phone for speed. An iPhone has to be unlocked, in developer mode, and
+your Xcode signing has to work for `flutter run --profile`.
+
+CI passes a prebuilt APK instead (`--apk`, `--package`). That reinstalls the
+app, so on a physical device that already has it, ShipFlow stops and asks for
+`--replace-app` rather than deleting its data.
 
 ## 4. Release from a tag
 
-Copy [`release.yml`](../.github/workflows/release.yml), `android/fastlane`,
-`ios/fastlane` and both `Gemfile`s, take over the `signingConfigs` block from
-[`build.gradle.kts`](../app/android/app/build.gradle.kts), and replace the
-application ids. Then add the secrets for the stores you use:
+```yaml
+# .github/workflows/release.yml
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  release:
+    uses: shivdvaioo/shipflow/.github/workflows/flutter-release.yml@main
+    with:
+      artifact-name: my-app
+      application-id: com.example.my_app
+      ios-bundle-id: com.example.myApp # leave out to skip iOS
+      environment: production # optional: add reviewers to it in the settings
+    secrets: inherit
+```
+
+Copy `android/fastlane`, `ios/fastlane` and both `Gemfile`s from
+[`app`](../app), and take over the `signingConfigs` block from
+[`build.gradle.kts`](../app/android/app/build.gradle.kts). Then add the secrets
+for the stores you use:
 
 | Secret | For |
 |---|---|
@@ -91,8 +151,11 @@ application ids. Then add the secrets for the stores you use:
 | `MATCH_GIT_URL`, `MATCH_GIT_BASIC_AUTHORIZATION`, `MATCH_PASSWORD` | iOS signing with fastlane match |
 | `RELEASE_WEBHOOK_URL` | Optional Slack or Discord message |
 
-iOS also needs the repository variable `IOS_RELEASE` set to `true`. Google Play
-needs the first bundle of a new app uploaded by hand.
+Google Play needs the first bundle of a new app uploaded by hand. The iOS lane
+signs one target; apps with extensions need their profiles added to it.
+
+Dart code is obfuscated by default. Keep the `android-symbols` artifact of each
+release: without it, crash stack traces cannot be read.
 
 The build number is the workflow's run number. Re-running a release reuses it,
 and the stores reject a number they have already seen, so push a new tag.

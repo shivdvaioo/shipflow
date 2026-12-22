@@ -58,7 +58,10 @@ class FlawedPrice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      ListTile(title: Text('Cheapest: ${cheapestOf(seed)}'));
+      // Flaw: measures every row twice.
+      IntrinsicHeight(
+        child: ListTile(title: Text('Cheapest: ${cheapestOf(seed)}')),
+      );
 }
 
 /// Flaw: sorts the catalogue many times over, on every build.
