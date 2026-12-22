@@ -95,6 +95,66 @@ void main() {
     );
   });
 
+  test('understands how large apps clean up', () {
+    expect(
+      fixes("""
+  final _name = TextEditingController();
+  final _mail = TextEditingController();
+  late final _all = [_name, _mail];
+  final _focus = FocusNode();
+  final _web = WebViewController();
+  static final selected = ValueNotifier(0);
+  void initState() {
+    for (final c in _all) { c.addListener(_changed); }
+    composer.selection.addListener(_changed);
+    controller.onReady.addListener(_ready);
+    final stream = image.resolve(config);
+    _stream = stream;
+    stream.addListener(_onImage!);
+    filters.addListener(toApplied: true, listener: _filter);
+    _subs = [a.listen(print), b.listen(print)];
+  }
+  void _detach() {
+    _controller?.onReady.removeListener(_ready);
+    final old = _onImage;
+    _stream!.removeListener(old!);
+    _filters?.removeListener(fromApplied: true, listener: _filter);
+  }
+  void dispose() {
+    _detach();
+    composer.dispose();
+    _all.forEach((c) { c.removeListener(_changed); c.dispose(); });
+    for (final s in _subs) s.cancel();
+    _focus
+      ..removeListener(_changed)
+      ..dispose();
+  }"""),
+      isEmpty,
+    );
+  });
+
+  test('still finds what a clean-up in a list forgets', () {
+    expect(
+      fixes("""
+  final _name = TextEditingController();
+  final _mail = TextEditingController();
+  void initState() {
+    widget.a.addListener(_changed);
+    widget.b.addListener(_changed);
+  }
+  void ask() { final reply = TextEditingController(); }
+  void dispose() {
+    for (final c in [_name]) { c.dispose(); }
+    widget.a.removeListener(_changed);
+  }"""),
+      [
+        'Add `_mail.dispose();` to dispose().',
+        'Add `widget.b.removeListener(_changed);` to dispose().',
+        'Call `reply.dispose();` when it is no longer needed.',
+      ],
+    );
+  });
+
   test('scans an app without running it', () {
     const source = AppSource({
       'lib/a.dart': """

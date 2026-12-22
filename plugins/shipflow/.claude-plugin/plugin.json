@@ -1,6 +1,6 @@
 {
   "name": "shipflow",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Find slow code, memory leaks and security problems in Flutter apps, and prove that a fix works.",
   "author": { "name": "shivdvaioo", "url": "https://github.com/shivdvaioo" },
   "homepage": "https://github.com/shivdvaioo/shipflow",

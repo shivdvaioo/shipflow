@@ -155,6 +155,19 @@ slow, and cannot tell whether its change helped. This gives it measurements:
 
 > Is this app safe to release?
 
+Claude then picks one of these skills, or you type its name:
+
+| Skill | What Claude does |
+|---|---|
+| `/shipflow:flutter-health` | Checks the whole app and says what to fix first |
+| `/shipflow:flutter-optimize` | Measures, changes one thing, measures again, and undoes what did not help |
+| `/shipflow:flutter-leaks` | Finds leaks, fixes them and proves they are gone |
+| `/shipflow:flutter-release-check` | Go or no-go for a release, with proof for each check |
+| `/shipflow:flutter-setup` | Adds ShipFlow to your app and lists your screens |
+
+They tell Claude to change one thing at a time, claim nothing it did not measure,
+never loosen a limit to make a check pass, and not commit or push unless you ask.
+
 Everything runs on your machine, and ShipFlow sends nothing to a server of its
 own. Claude reads the reports like any other file you share with it. Other tools
 that speak the Model Context Protocol can use `shipflow mcp`.

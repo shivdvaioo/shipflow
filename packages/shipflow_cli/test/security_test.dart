@@ -37,6 +37,19 @@ if (kDebugMode) { print(authToken); }
     );
   });
 
+  test('knows encrypted stores and harmless facts', () {
+    expect(
+      dart("""
+final prefs = await SharedPreferences.getInstance();
+await _secureStorage.write(key: 'token', value: token);
+await prefs.setString(kFcmPushToken, fcmToken);
+print('password set: \${user.hasPassword}');
+const hint = 'http://local-ip:2283';
+"""),
+      isEmpty,
+    );
+  });
+
   test('finds insecure connections', () {
     expect(
       dart("""

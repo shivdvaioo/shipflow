@@ -214,11 +214,21 @@ Iterable<SecurityIssue> _dart(String path, String text) sync* {
 
   // A variable that holds it: `userToken`, but not `tokenizer`.
   const value = '(?:$_sensitive)(?!\\w)';
+  // `user.hasPassword` only says whether there is one.
+  const fact = '(?![\\w.!?]*\\b(?:has|is|needs|should|can)[A-Z])';
   const word = '(?<![A-Za-z])(?:$_sensitive)';
   if (text.contains('SharedPreferences') || text.contains('GetStorage')) {
-    for (final (_, line) in find(
-      '\\.(?:setString|setStringList|write)\\(\\s*[^,;]*?(?:$_sensitive)[^,;]*,',
+    // `write` belongs to GetStorage, but encrypted stores have one as well.
+    final write = text.contains('GetStorage') ? '|write' : '';
+    for (final (m, line) in find(
+      '([\\w.!?]*)\\.(?:setString|setStringList$write)'
+      '\\(\\s*([^,;]*?(?:$_sensitive)[^,;]*),',
     )) {
+      if (m[1]!.toLowerCase().contains('secure')) continue;
+      // The address for notifications does not give access to anything.
+      if (RegExp('push|fcm|apns', caseSensitive: false).hasMatch(m[2]!)) {
+        continue;
+      }
       yield SecurityIssue(
         'insecure_storage',
         Risk.high,
@@ -254,9 +264,10 @@ Iterable<SecurityIssue> _dart(String path, String text) sync* {
   for (final (m, line) in find(r'''['"]http://([^/'"\s$:]+)''')) {
     final host = m[1]!;
     if (RegExp(
-      r'^(?:localhost|127\.|10\.|192\.168\.|0\.0\.0\.0|172\.(?:1[6-9]|2\d|3[01])\.)|'
-      r'(?:^|\.)(?:w3\.org|xmlsoap\.org|example\.com|apple\.com|android\.com|adobe\.com)$|\.local$',
-    ).hasMatch(host)) {
+          r'^(?:localhost|127\.|10\.|192\.168\.|0\.0\.0\.0|172\.(?:1[6-9]|2\d|3[01])\.)|'
+          r'(?:^|\.)(?:w3\.org|xmlsoap\.org|example\.com|apple\.com|android\.com|adobe\.com)$|\.local$',
+        ).hasMatch(host) ||
+        !host.contains('.')) {
       continue; // Development servers and names of XML formats.
     }
     yield SecurityIssue(
@@ -272,7 +283,8 @@ Iterable<SecurityIssue> _dart(String path, String text) sync* {
   }
   for (final (m, line) in find(
     '(?<![\\w.])(?:print|debugPrint|log|logger\\.\\w+)\\([^;]*?'
-    '(?:\\\$\\{?[\\w.!?]*$value|,\\s*[\\w.]*$value|\\(\\s*[\\w.]*$value\\s*\\))[^;]*;',
+    '(?:\\\$\\{?$fact[\\w.!?]*$value|,\\s*$fact[\\w.]*$value|'
+    '\\(\\s*$fact[\\w.]*$value\\s*\\))[^;]*;',
   )) {
     // Removed from release builds by the compiler.
     final before = text.substring(max(0, m.start - 120), m.start);

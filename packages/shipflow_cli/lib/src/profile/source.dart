@@ -66,25 +66,31 @@ class AppSource {
       callback: callback,
     ));
 
-    final listener = RegExp(
-      r'([\w.!?]+?)[?!]?\.(add(?:Status)?Listener)\(\s*([\w.]+(?=\s*\))|)',
-    );
+    final released = _Releases(body);
+
+    final listener = RegExp(r'([\w.!?]+?)[?!]?\.(add(?:Status)?Listener)\(');
     for (final m in listener.allMatches(body)) {
-      final owner = m[1]!, callback = m[3]!;
+      final owner = m[1]!;
       final remove = m[2]!.replaceFirst('add', 'remove');
       // `X()..addListener()` listens to its own object, which ends with it.
       if (owner.endsWith('.')) continue;
+      // The state behind a GlobalKey belongs to this screen as well.
+      if (owner.contains('currentState')) continue;
       // Disposing a controller also drops its listeners.
-      if (has('\\b${RegExp.escape(owner)}[?!]?\\.dispose\\(')) continue;
-      if (callback.isEmpty) {
+      final root = RegExp(r'^\w+').firstMatch(owner)?[0];
+      if (released.has(owner, 'dispose') ||
+          (root != null && released.has(root, 'dispose'))) {
+        continue;
+      }
+      final callback = _callback(_bracketed(body, m.end - 1));
+      if (callback == null) {
+        final object = owner.contains(RegExp(r'\w')) ? owner : 'that object';
         add(
           m.start,
           'Move the callback into a method, so that dispose() can call '
-          '$owner.$remove() with it.',
+          '$object.$remove() with it.',
         );
-      } else if (!has(
-        '${RegExp.escape(owner)}[?!]?\\.$remove\\(\\s*${RegExp.escape(callback)}\\b',
-      )) {
+      } else if (!_isRemoved(body, owner, remove, callback)) {
         add(
           m.start,
           'Add `$owner.$remove($callback);` to dispose().',
@@ -115,6 +121,13 @@ class AppSource {
       if (RegExp(r'\breturn\b|=>\s*$|\.add\(|\(\s*$').hasMatch(statement)) {
         continue;
       }
+      // Listening to an object that this class disposes itself.
+      final source = RegExp(r'([\w]+)[\w.!?]*$').firstMatch(statement)?[1];
+      if (m[0] == '.listen(' &&
+          source != null &&
+          (released.has(source, 'dispose') || released.has(source, 'close'))) {
+        continue;
+      }
       final variable = RegExp(
         r'(\w+)\s*(?:\?\?)?=(?![=>])',
       ).firstMatch(statement)?[1];
@@ -125,21 +138,129 @@ class AppSource {
           m.start,
           'Keep the result in a field and call cancel() on it in dispose().',
         );
-      } else if (!has('\\b$variable[?!]?\\.cancel\\(')) {
+      } else if (!released.has(variable, 'cancel')) {
         add(m.start, 'Add `$variable.cancel();` to dispose().');
       }
     }
 
     // Controllers that hold on to tickers, listeners or native resources.
     final controller = RegExp(
-      r'(\w+)\s*(?:\?\?)?=\s*(\w*Controller|FocusNode|ValueNotifier)(?:<[^;(]*>)?(?:\.\w+)?\(',
+      r'(\w+)\s*(?:\?\?)?=\s*(\w*Controller|FocusNode|FocusScopeNode|ValueNotifier)(?:<[^;(]*>)?(?:\.\w+)?\(',
     );
     for (final m in controller.allMatches(body)) {
+      if (!_needsDispose(m[2]!)) continue;
       final method = m[2] == 'StreamController' ? 'close' : 'dispose';
-      if (has('\\b${m[1]}[?!]?\\.+$method\\(')) continue;
-      add(m.start, 'Add `${m[1]}.$method();` to dispose().');
+      final name = m[1]!;
+      if (released.has(name, method)) continue;
+      // Kept for the whole life of the app, or handed to someone else.
+      if (has('\\bstatic\\b[^;={}()]*\\b$name\\s*=')) continue;
+      if (has('\\breturn\\s+$name\\s*;')) continue;
+      if (has('\\bcreate:\\s*\\([^)]*\\)\\s*=>\\s*$name\\b')) continue;
+      final before = body.substring(0, m.start);
+      final local =
+          '{'.allMatches(before).length - '}'.allMatches(before).length > 1 &&
+          RegExp(r'(?:final|var|\w+(?:<[^;(]*>)?)\s+$').hasMatch(before);
+      add(
+        m.start,
+        local
+            ? 'Call `$name.$method();` when it is no longer needed.'
+            : 'Add `$name.$method();` to dispose().',
+      );
     }
     return causes..sort((a, b) => a.at.line.compareTo(b.at.line));
+  }
+
+  /// Many packages name something a controller that has nothing to dispose,
+  /// so only known ones and the app's own count.
+  bool _needsDispose(String type) {
+    if (_disposable.contains(type)) return true;
+    if (_declaration(type) case (final file, final offset)) {
+      final body = _classBody(files[file]!, offset);
+      return body.contains(RegExp(r'\bChangeNotifier\b|\bvoid dispose\('));
+    }
+    return false;
+  }
+
+  static const _disposable = {
+    'AnimationController',
+    'CameraController',
+    'DraggableScrollableController',
+    'FixedExtentScrollController',
+    'FocusNode',
+    'FocusScopeNode',
+    'PageController',
+    'ScrollController',
+    'SearchController',
+    'StreamController',
+    'TabController',
+    'TextEditingController',
+    'TransformationController',
+    'UndoHistoryController',
+    'ValueNotifier',
+    'VideoPlayerController',
+    'WidgetStatesController',
+  };
+
+  /// The listener in the arguments of `addListener`, null for a closure.
+  static String? _callback(String arguments) {
+    final named = RegExp(r'\blistener:\s*([\w.]+)!?\s*[,)]');
+    final only = RegExp(r'^\(\s*([\w.]+)!?\s*(?:\(\s*\))?\s*,?\s*\)$');
+    return (named.firstMatch(arguments) ?? only.firstMatch(arguments))?[1];
+  }
+
+  /// Whether [callback] is taken off again, also when the class calls the
+  /// object by another name there: `stream.addListener(_changed)` and
+  /// `_stream?.removeListener(_changed)`.
+  static bool _isRemoved(
+    String body,
+    String owner,
+    String remove,
+    String callback,
+  ) {
+    String plain(String name) =>
+        name.replaceAll(RegExp('[_!?]'), '').toLowerCase();
+    bool isLocal(String name) =>
+        RegExp(r'^(?!widget\b|this\b)[a-z]\w*$').hasMatch(name);
+
+    for (final m in RegExp('([\\w.!?]+?)[?!]?\\.$remove\\(').allMatches(body)) {
+      final other = m[1]!;
+      final same = plain(other) == plain(owner);
+      var taken = _callback(_bracketed(body, m.end - 1));
+      if (taken == null) continue;
+      // `final listener = _listener;`
+      taken =
+          RegExp(
+            '\\bfinal\\s+${RegExp.escape(taken)}\\s*=\\s*([\\w.]+)!?\\s*;',
+          ).firstMatch(body)?[1] ??
+          taken;
+      // `addListener(_createListener())` keeps the result somewhere.
+      final made = body.contains(
+        RegExp('${RegExp.escape(callback)}\\(\\s*\\)\\s*,?\\s*\\)'),
+      );
+      if (plain(taken) != plain(callback)) {
+        if (same && made) return true;
+        continue;
+      }
+      if (same ||
+          plain(other).split('.').last == plain(owner).split('.').last ||
+          isLocal(owner.split('.').first) ||
+          isLocal(other.split('.').first)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// The text from the bracket at [open] to the one that closes it.
+  static String _bracketed(String code, int open) {
+    var depth = 0;
+    for (var i = open; i < code.length; i++) {
+      if ('([{'.contains(code[i])) depth++;
+      if (')]}'.contains(code[i]) && --depth == 0) {
+        return code.substring(open, i + 1);
+      }
+    }
+    return code.substring(open);
   }
 
   /// Likely leaks and slow lists, found without running the app. A comment
@@ -154,8 +275,12 @@ class AppSource {
         multiLine: true,
       );
       for (final m in owners.allMatches(code)) {
+        // A model with a private constructor is shared and lives as long as
+        // the app.
+        final name = RegExp(r'class\s+(\w+)').firstMatch(m[0]!)![1]!;
+        if (!m[0]!.contains('State<') && code.contains(' $name._')) continue;
         for (final cause in _causes(file, m.start)) {
-          final forgotten = cause.fix.contains(RegExp(r'\.dispose\(\);'));
+          final forgotten = cause.fix.contains('.dispose();`');
           issues.add((
             kind: forgotten ? 'not_disposed' : 'leak',
             at: cause.at,
@@ -332,4 +457,64 @@ class AppSource {
     RegExp(r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|//[^\n]*"""),
     (m) => m[0]!.startsWith('//') ? ' ' * m[0]!.length : m[0]!,
   );
+}
+
+/// What a class lets go of, one by one or all together:
+/// `for (final c in _controllers) c.dispose();`
+class _Releases {
+  _Releases(this.body);
+
+  final String body;
+  final _together = <String, String>{};
+
+  bool has(String name, String method) {
+    final word = RegExp('(?<!\\w)${RegExp.escape(name)}(?!\\w)');
+    return RegExp(
+          '(?<!\\w)${RegExp.escape(name)}[?!]?(?:\\s*\\.\\.[^;]*?)?\\s*\\.+$method\\(',
+        ).hasMatch(body) ||
+        word.hasMatch(_together[method] ??= _collect(method));
+  }
+
+  /// Everything released through a list or a helper, as text.
+  String _collect(String method) {
+    final lists = StringBuffer();
+    for (final m in RegExp(
+      r'\bfor\s*\(\s*(?:final|var|[\w<>?]+)\s+(\w+)\s+in\s',
+    ).allMatches(body)) {
+      final head = AppSource._bracketed(body, body.indexOf('(', m.start));
+      final start = body.indexOf('(', m.start) + head.length;
+      final block = body.substring(start).trimLeft();
+      final loop = block.startsWith('{')
+          ? AppSource._bracketed(block, 0)
+          : block.split(';').first;
+      if (loop.contains(RegExp('\\b${m[1]}[?!]?\\.+$method\\('))) {
+        lists.writeln(head.substring(head.indexOf(' in ') + 4));
+      }
+    }
+    for (final m in RegExp(r'\.forEach\(').allMatches(body)) {
+      final call = AppSource._bracketed(body, m.end - 1);
+      if (!call.contains(RegExp('\\.+$method\\b'))) continue;
+      final before = body.substring(0, m.start);
+      lists.writeln(before.substring(before.lastIndexOf(RegExp('[;{}]')) + 1));
+    }
+    // `_disposeAll([_name, _email])`
+    for (final m in RegExp(
+      '\\w*${method.substring(1)}\\w+\\(',
+    ).allMatches(body)) {
+      lists.writeln(AppSource._bracketed(body, m.end - 1));
+    }
+    // What was put into those lists.
+    final names = {
+      for (final m in RegExp(r'[A-Za-z_]\w*').allMatches('$lists')) m[0]!,
+    };
+    for (final name in names) {
+      for (final m in RegExp(
+        '\\b$name\\s*(?:(?:\\?\\?)?=|=>)\\s*(?:<[^\\[{(;]*>)?\\s*[\\[{]|'
+        '\\b$name[?!]?\\.+(?:add|addAll)\\(',
+      ).allMatches(body)) {
+        lists.writeln(AppSource._bracketed(body, m.end - 1));
+      }
+    }
+    return '$lists';
+  }
 }

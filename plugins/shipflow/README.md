@@ -20,8 +20,23 @@ claude plugin marketplace add shivdvaioo/shipflow
 claude plugin install shipflow@shipflow
 ```
 
-Then open your app in Claude Code and ask "why is my app slow?" or run
-`/shipflow:flutter-health`.
+Then open your app in Claude Code and ask "why is my app slow?"
+
+## Skills
+
+Claude picks the right one from your question, or you type its name:
+
+| Skill | What Claude does |
+|---|---|
+| `/shipflow:flutter-health` | Checks the whole app and says what to fix first |
+| `/shipflow:flutter-optimize` | Measures, changes one thing, measures again, and undoes what did not help |
+| `/shipflow:flutter-leaks` | Finds leaks, fixes them and proves they are gone |
+| `/shipflow:flutter-release-check` | Go or no-go for a release, with proof for each check |
+| `/shipflow:flutter-setup` | Adds ShipFlow to your app and lists your screens |
+
+They carry rules for working on a real app: one change at a time, no claim
+without a measurement, no loosened limits to make a check pass, and no commit or
+push unless you ask.
 
 ## What it runs
 
