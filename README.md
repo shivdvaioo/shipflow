@@ -11,7 +11,7 @@ Then stop it from happening again.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Android and iOS](https://img.shields.io/badge/platform-Android%20%7C%20iOS-54c5f8.svg)
 
-[Install](#install) · [Why](#why-you-need-it) · [What it does](#what-it-does) · [Claude Code](#why-a-claude-code-plugin) · [Proof](#does-it-really-work) · [Guide](docs/ADOPTING.md)
+[Install](#install) · [Why](#why-you-need-it) · [What it does](#what-it-does) · [Claude Code](#why-a-claude-code-plugin) · [Skills](#skills-for-claude-code) · [Proof](#does-it-really-work) · [Guide](docs/ADOPTING.md)
 
 </div>
 
@@ -158,23 +158,31 @@ slow, and cannot tell whether its change helped. This gives it measurements:
 
 > Is this app safe to release?
 
-Claude then picks one of these skills, or you type its name:
-
-| Skill | What Claude does |
-|---|---|
-| `/shipflow:flutter-health` | Checks the whole app and says what to fix first |
-| `/shipflow:flutter-optimize` | Measures, changes one thing, measures again, and undoes what did not help |
-| `/shipflow:flutter-leaks` | Finds leaks, fixes them and proves they are gone |
-| `/shipflow:flutter-security` | Follows sign-in, network, links, web views, storage and payments the way an attacker would, then fixes and proves it |
-| `/shipflow:flutter-release-check` | Go or no-go for a release, with proof for each check |
-| `/shipflow:flutter-setup` | Adds ShipFlow to your app and lists your screens |
-
-They tell Claude to change one thing at a time, claim nothing it did not measure,
-never loosen a limit to make a check pass, and not commit or push unless you ask.
-
 Everything runs on your machine, and ShipFlow sends nothing to a server of its
 own. Claude reads the reports like any other file you share with it. Other tools
 that speak the Model Context Protocol can use `shipflow mcp`.
+
+## Skills for Claude Code
+
+Six skills come with the [plugin](#with-claude-code). Ask in your own words and
+Claude picks the right one, or type its name.
+
+| Skill | Ask for example | What Claude does |
+|---|---|---|
+| [`/shipflow:flutter-health`](plugins/shipflow/skills/flutter-health/SKILL.md) | "What is wrong with my app?" | Checks speed, memory and security, and says what to fix first |
+| [`/shipflow:flutter-optimize`](plugins/shipflow/skills/flutter-optimize/SKILL.md) | "Make this screen faster" | Measures, changes one thing, measures again, and undoes what did not help |
+| [`/shipflow:flutter-leaks`](plugins/shipflow/skills/flutter-leaks/SKILL.md) | "The app gets slower over time" | Finds memory leaks, fixes them and proves they are gone |
+| [`/shipflow:flutter-security`](plugins/shipflow/skills/flutter-security/SKILL.md) | "Could someone hack this?" | Follows sign-in, network, links, web views, storage and payments [the way an attacker would](plugins/shipflow/skills/flutter-security/references/attacks.md), then fixes what is confirmed |
+| [`/shipflow:flutter-release-check`](plugins/shipflow/skills/flutter-release-check/SKILL.md) | "Can we ship this?" | Go or no-go, with proof for each check and a list of what was not checked |
+| [`/shipflow:flutter-setup`](plugins/shipflow/skills/flutter-setup/SKILL.md) | "Add ShipFlow to my app" | Lists your screens and adds the check for pull requests |
+
+**Made for real apps.** The skills tell Claude to:
+
+- change one thing at a time and keep what users see the same
+- claim nothing it did not measure
+- never loosen a limit or hide a result to make a check pass
+- never print a secret it finds
+- commit or push only when you ask
 
 ## Does it really work?
 
