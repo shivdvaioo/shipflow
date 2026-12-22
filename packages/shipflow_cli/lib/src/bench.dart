@@ -44,7 +44,12 @@ class BenchRunner {
         }
       }
     }
-    return BenchResult(head: head, base: base, device: await device.describe());
+    return BenchResult(
+      head: head,
+      base: base,
+      device: await device.describe(),
+      launchesPerTurn: launches,
+    );
   }
 
   Future<Map<String, double>> _launch(String activity) async {

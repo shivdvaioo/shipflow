@@ -59,6 +59,7 @@ android {
     expect(files.values.first, contains('///   /cart'));
     expect(files.values.last, contains('working-directory: apps/shop'));
     expect(files.values.last, contains('default: develop'));
+    expect(files.values.last, contains("'30 days ago'"));
     expect(files.values.last, contains('flavor: dev # or prod'));
     expect(files.values.last, contains('flutter-quality.yml@v1.0.0'));
   });

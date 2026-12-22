@@ -198,6 +198,20 @@ typedef Allocation = ({String type, bool isApp, int bytes, int instances});
 /// Instances that survived garbage collection after leaving every screen.
 typedef Growth = ({String type, bool isApp, int instances, int bytes});
 
+/// Why a leaked object is still reachable.
+class Holder {
+  const Holder({required this.path, this.callback, this.types = const {}});
+
+  /// Readable chain ending at the leaked object: `Cart._listeners → ...`.
+  final String path;
+
+  /// Method registered as a callback somewhere, if one is on the chain.
+  final String? callback;
+
+  /// Classes on the chain, without the leaked one.
+  final Set<String> types;
+}
+
 class MemoryProfile {
   MemoryProfile({
     required this.heapBytes,
@@ -206,6 +220,7 @@ class MemoryProfile {
     required this.cycles,
     required this.allocations,
     required this.growth,
+    this.holders = const {},
   });
 
   final int heapBytes;
@@ -218,6 +233,9 @@ class MemoryProfile {
   final int cycles;
   final List<Allocation> allocations;
   final List<Growth> growth;
+
+  /// By class name, for classes of the app that seem to leak.
+  final Map<String, Holder> holders;
 
   Map<String, dynamic> toJson() => {
     'heapBytes': heapBytes,
@@ -240,6 +258,7 @@ class MemoryProfile {
           'app': g.isApp,
           'instances': g.instances,
           'bytes': g.bytes,
+          'heldBy': holders[g.type]?.path,
         },
     ],
   };

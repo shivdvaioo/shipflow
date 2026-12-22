@@ -96,6 +96,39 @@ String packageUrl(
   return url.split('/').last;
 }
 
+/// Condenses a path from a leaked object to a garbage collection root to the
+/// holders a developer can recognize, nearest last.
+Holder describeHolder(RetainingPath path) {
+  final steps = <String>[];
+  final types = <String>{};
+  String? callback;
+  for (final element in (path.elements ?? <RetainingObject>[]).skip(1)) {
+    final field = element.parentField is String
+        ? '.${element.parentField}'
+        : '';
+    switch (element.value) {
+      case InstanceRef(:final closureFunction?):
+        final name = closureFunction.name;
+        if (name != null && !name.startsWith('<')) callback ??= name;
+        steps.add('${functionName(closureFunction)}()');
+      case InstanceRef(kind: 'List' || 'Map' || 'Set'):
+        break; // The object that owns the collection says more.
+      case InstanceRef(classRef: ClassRef(name: final type?)):
+        types.add(type);
+        if (!type.startsWith('_Closure')) steps.add('$type$field');
+      case FieldRef(:final name?):
+        steps.add('static $name');
+      default:
+        break; // Contexts and other VM internals.
+    }
+  }
+  return Holder(
+    path: steps.take(4).toList().reversed.join(' → '),
+    callback: callback,
+    types: types,
+  );
+}
+
 /// `Class.method` for Dart functions, including the parents of closures.
 String functionName(Object? function) => switch (function) {
   FuncRef(:final name, :final owner) => switch (owner) {

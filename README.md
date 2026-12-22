@@ -20,7 +20,8 @@ shipflow record --device <id>   # from `flutter devices`
 
 Use the app, press Enter, open `profile/report.html`. When you want this on
 every pull request, run `shipflow init`. To compare two branches yourself, run
-`shipflow compare-branches main my-branch`. The [adoption guide](docs/ADOPTING.md)
+`shipflow compare-branches main my-branch`. To let an AI coding tool find a
+problem and prove its fix, run `shipflow mcp`. The [adoption guide](docs/ADOPTING.md)
 covers flavors, secrets, code generation and monorepos.
 
 ![Profile report](docs/images/report.png)

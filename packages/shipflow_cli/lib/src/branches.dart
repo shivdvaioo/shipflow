@@ -52,9 +52,36 @@ class BranchBuilder {
     );
   }
 
+  /// A commit with everything in the user's checkout, uncommitted and new files
+  /// included. Neither the checkout, the index nor any branch changes.
+  Future<String> snapshot() async {
+    final root = await _git(['rev-parse', '--show-toplevel']);
+    final index = {'GIT_INDEX_FILE': '${temp.path}/index'};
+    await _git(['read-tree', 'HEAD'], environment: index);
+    await _git(['-C', root, 'add', '--all'], environment: index);
+    final tree = await _git(['write-tree'], environment: index);
+    return _git([
+      '-c', 'user.name=shipflow', '-c', 'user.email=shipflow@localhost', //
+      'commit-tree', tree, '-p', 'HEAD', '-m', 'Uncommitted changes',
+    ]);
+  }
+
+  /// Removes what an interrupted build left behind.
+  void cleanUp() {
+    if (_checkout case final path?) {
+      Process.runSync('git', [
+        'worktree', 'remove', '--force', path, //
+      ], workingDirectory: app.path);
+    }
+    if (temp.existsSync()) temp.deleteSync(recursive: true);
+  }
+
+  String? _checkout;
+
   /// Returns the path of the APK built from [commit].
   Future<String> build(String commit, String label) async {
     final checkout = '${temp.path}/$label';
+    _checkout = checkout;
     await _git(['worktree', 'add', '--detach', checkout, commit]);
     try {
       final path = folder == '.' ? checkout : '$checkout/$folder';
@@ -78,14 +105,24 @@ class BranchBuilder {
       return apk.copySync('${temp.path}/$label.apk').path;
     } finally {
       await _git(['worktree', 'remove', '--force', checkout]);
+      _checkout = null;
     }
   }
 
-  Future<void> _git(List<String> args) async {
-    final result = await Process.run('git', args, workingDirectory: app.path);
+  Future<String> _git(
+    List<String> args, {
+    Map<String, String>? environment,
+  }) async {
+    final result = await Process.run(
+      'git',
+      args,
+      workingDirectory: app.path,
+      environment: environment,
+    );
     if (result.exitCode != 0) {
       throw BuildException('git ${args.join(' ')} failed: ${result.stderr}');
     }
+    return (result.stdout as String).trim();
   }
 
   Future<void> _run(String command, List<String> args, String path) async {

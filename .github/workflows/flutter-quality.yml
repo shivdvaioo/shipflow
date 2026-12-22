@@ -21,7 +21,9 @@ on:
         type: string
         default: ""
       base-ref:
-        description: Commit to compare with. Empty measures without a gate.
+        description: >-
+          Branch, tag or commit to compare with, or e.g. "30 days ago" to catch
+          slow drift. Empty measures without a gate.
         type: string
         default: ""
       flavor:
@@ -242,12 +244,26 @@ jobs:
         id: plan
         working-directory: /
         env:
-          SKIP: ${{ matrix.variant == 'base' && inputs.base-ref == '' }}
-        run: echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+          VARIANT: ${{ matrix.variant }}
+          BASE: ${{ inputs.base-ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref=""
+          if [[ "$VARIANT" == base ]]; then
+            ref="$BASE"
+            if [[ "$BASE" =~ ^[0-9]+\ days?\ ago$ ]]; then
+              ref=$(gh api -X GET "repos/$GITHUB_REPOSITORY/commits" -f sha="$GITHUB_SHA" \
+                -f until="$(date -u -d "$BASE" +%Y-%m-%dT%H:%M:%SZ)" -F per_page=1 --jq '.[0].sha // ""')
+              echo "::notice::$BASE is commit ${ref:-missing, so this run is not gated}"
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          if [[ "$VARIANT" == base && -z "$ref" ]]; then skip=true; else skip=false; fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.plan.outputs.skip == 'false'
         with:
-          ref: ${{ matrix.variant == 'base' && inputs.base-ref || '' }}
+          ref: ${{ steps.plan.outputs.ref }}
           persist-credentials: false
       - name: Look for the benchmark
         id: bench

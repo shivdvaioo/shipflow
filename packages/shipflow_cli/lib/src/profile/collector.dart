@@ -436,14 +436,44 @@ class ProfileCollector {
         await target.processBytes() ??
         (await _vm.getProcessMemoryUsage()).root?.size;
     final after = await _vm.getAllocationProfile(_isolate, gc: true);
+    final growth = analyzeGrowth(before, after, appPackages: appPackages);
     return MemoryProfile(
       heapBytes: usage.heapUsage ?? 0,
       externalBytes: usage.externalUsage ?? 0,
       processBytes: process ?? 0,
       cycles: cycles,
       allocations: analyzeAllocations(after, appPackages: appPackages),
-      growth: analyzeGrowth(before, after, appPackages: appPackages),
+      growth: growth,
+      holders: cycles == 0
+          ? const {}
+          : await _holders(after, growth.where((g) => g.instances >= cycles)),
     );
+  }
+
+  Future<Map<String, Holder>> _holders(
+    AllocationProfile heap,
+    Iterable<Growth> leaks,
+  ) async {
+    final holders = <String, Holder>{};
+    for (final leak in leaks.where((g) => g.isApp).take(10)) {
+      final type = heap.members!
+          .map((m) => m.classRef!)
+          .firstWhere(
+            (c) => c.name == leak.type && isAppUrl(c.library?.uri, appPackages),
+          );
+      try {
+        final found = await _vm.getInstances(_isolate, type.id!, 1);
+        final object = found.instances?.firstOrNull;
+        if (object == null) continue;
+        final path = await _vm.getRetainingPath(_isolate, object.id!, 100);
+        holders[leak.type] = describeHolder(path);
+      } on RPCError catch (e) {
+        stderr.writeln('Could not look up what holds ${leak.type}: $e');
+      } on SentinelException {
+        continue; // Collected in the meantime, so it did not leak.
+      }
+    }
+    return holders;
   }
 
   Future<List<HttpCall>> _requests() async => [

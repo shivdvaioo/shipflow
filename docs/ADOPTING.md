@@ -80,14 +80,18 @@ Choose the branch to test and type the branch, tag or commit to compare it with.
 The result is in the summary of the run. GitHub shows the button once the
 workflow is on your default branch.
 
+Once a week it also compares with the code from 30 days ago, to catch many small
+slowdowns that pass one by one. Remove `schedule` if you do not want that.
+
 The same on your machine, with an Android emulator or phone connected:
 
 ```sh
 shipflow compare-branches main my-branch
+shipflow compare-branches main             # your uncommitted changes
 ```
 
-Both branches are built in temporary checkouts, so you can have uncommitted work
-in yours. Files that are not in git are missing there; copy them with `--setup`:
+Both versions are built in temporary checkouts, so yours is not
+touched. Files that are not in git are missing there; copy them with `--setup`:
 
 ```sh
 shipflow compare-branches main my-branch --package com.example.my_app.staging \
@@ -140,6 +144,31 @@ your Xcode signing has to work for `flutter run --profile`.
 CI passes a prebuilt APK instead (`--apk`, `--package`). That reinstalls the
 app, so on a physical device that already has it, ShipFlow stops and asks for
 `--replace-app` rather than deleting its data.
+
+### Fixing a leak
+
+A leak finding names what keeps the object alive, the line that caused it and
+the missing clean-up. After fixing it, run the same command again: the summary
+starts with what is gone and what is new since the last profile.
+
+ShipFlow finds leaks in the screens it visits. Flutter's own
+[leak_tracker](https://pub.dev/packages/leak_tracker) finds objects that were
+never disposed in widget tests. They complement each other.
+
+### With an AI coding tool
+
+`shipflow mcp` gives any tool that supports the Model Context Protocol three
+abilities: profile the app, record it, and compare two versions. It can find a
+problem, change the code, and then prove with a measurement that the change
+helped. With Claude Code, in the app folder:
+
+```sh
+claude mcp add shipflow -- shipflow mcp
+```
+
+If your builds need extra files or arguments, fix them here; the tool cannot
+change them: `shipflow mcp --setup 'cp "$SHIPFLOW_APP/.env" .' -- --flavor dev`.
+It does start builds of your project, so use it only on code you trust.
 
 ## 4. Release from a tag
 

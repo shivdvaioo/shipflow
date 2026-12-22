@@ -28,7 +28,12 @@ class Variant {
 /// Output of `shipflow bench`. [base] is null when there is nothing to compare
 /// against, e.g. the pull request that adds the benchmark.
 class BenchResult {
-  BenchResult({required this.head, this.base, this.device = 'unknown'});
+  BenchResult({
+    required this.head,
+    this.base,
+    this.device = 'unknown',
+    this.launchesPerTurn,
+  });
 
   factory BenchResult.fromJson(Map<String, dynamic> json) {
     if (json['schema'] != 1) {
@@ -39,6 +44,7 @@ class BenchResult {
       head: Variant.fromJson(json['head'] as Map<String, dynamic>),
       base: base == null ? null : Variant.fromJson(base),
       device: json['device'] as String,
+      launchesPerTurn: json['launches_per_turn'] as int?,
     );
   }
 
@@ -50,9 +56,13 @@ class BenchResult {
   final Variant? base;
   final String device;
 
+  /// Consecutive samples that were taken without reinstalling the app.
+  final int? launchesPerTurn;
+
   Map<String, dynamic> toJson() => {
     'schema': 1,
     'device': device,
+    'launches_per_turn': launchesPerTurn,
     'base': base?.toJson(),
     'head': head.toJson(),
   };

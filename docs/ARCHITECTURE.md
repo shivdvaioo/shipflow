@@ -55,8 +55,26 @@ A timing fails the build only if all three hold:
 
 If only the first two hold, the row is marked as noisy and passes.
 
-The samples of one turn are not fully independent, so the interval is somewhat
-too narrow. The 12% margin is there to absorb that.
+Launches of one turn share the state of the machine: in our own runs their
+correlation reached 0.57. The bootstrap therefore resamples whole turns first
+and launches within them second.
+
+`shipflow calibrate` measures how well this works from runs that compare a build
+with itself. Three such runs from GitHub's machines give 144 comparisons:
+
+| | Result |
+|---|--:|
+| False alarms | 0 of 144 |
+| Startup 10% slower | caught 21% of the time; the limit is 12% |
+| Startup 15% slower | caught 100% of the time |
+
+The 144 come from relabelling the same three runs, so they are not independent.
+
+**Slow drift** needs a separate check, because ten slowdowns of 2% each pass one
+by one. Comparing with stored numbers does not work: the same code started in
+anything from 1424 to 2049 ms, depending on the machine GitHub assigned. Instead,
+a weekly run builds the commit from 30 days ago and measures it next to today's
+on one machine.
 
 ## How the profiler works
 
@@ -73,7 +91,10 @@ prebuilt APK with `adb`; every other device goes through `flutter run`. It makes
    for [ui.perfetto.dev](https://ui.perfetto.dev).
 3. **Memory**, two heap snapshots after forced garbage collections with five
    visits in between. A class that gains an instance per visit is reported as a
-   leak.
+   leak. For each leak the VM is asked what still references it. The callback
+   found on that path is matched with the registrations in the source of the
+   class, which gives the line and the missing clean-up. If memory does not name
+   a callback, the line is a guess and is called "possible cause".
 
 CPU samples, frame timings and trace events share one clock, which is how they
 are assigned to screens. Each CPU sample is charged to the innermost function

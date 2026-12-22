@@ -67,7 +67,7 @@ const table=(heads,rows,none)=>rows.length?`<div class="scroll"><table><tr>${hea
 const name=(n,mine,sub)=>`<td class="name"><span class="${mine?'mine':''}">${esc(n)}</span>${sub?`<br><span class="muted">${esc(sub)}</span>`:''}</td>`;
 
 $('meta').textContent=`${D.device} · ${D.frameBudgetMs.toFixed(1)} ms frame budget`+(!D.hasRealTimings?' · simulator: only debug builds run here, so times are left out':D.isEmulator?' · emulator: compare runs with each other, and check raster times on a real device':'');
-$('findings').innerHTML=D.findings.map(f=>`<div class="finding"><span class="sev" style="--c:var(--${f.severity})">${f.severity}</span><div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p><p class="muted">${esc(f.advice)}</p></div></div>`).join('')||'<p>Nothing stood out.</p>';
+$('findings').innerHTML=D.findings.map(f=>`<div class="finding"><span class="sev" style="--c:var(--${f.severity})">${f.severity}</span><div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p>${f.source?`<p><code>${esc(f.source.file)}:${f.source.line}</code> <code>${esc(f.source.code)}</code></p>`:''}<p class="muted">${esc(f.advice)}</p></div></div>`).join('')||'<p>Nothing stood out.</p>';
 
 const tip=$('tip');
 document.addEventListener('pointermove',e=>{const t=e.target.closest?.('[data-tip]');tip.style.display=t?'block':'none';if(!t)return;tip.textContent=t.dataset.tip;
@@ -113,7 +113,7 @@ const worst=D.findings.find(f=>f.screen)?.screen;show(Math.max(0,D.screens.findI
 const M=D.memory;
 $('memory').innerHTML=`<div class="tiles">${tile('Whole process',size(M.processBytes))}${tile('Dart heap',size(M.heapBytes))}${tile('Held outside the heap',size(M.externalBytes),'mostly images')}</div>
 <div class="card"><h3>Images in memory</h3>${table(['Image','Decoded','Shown','Memory'],D.images.slice(0,20).map(i=>[name(i.source),i.decoded,i.shown,size(i.decodedBytes)]),'No images were painted.')}</div>
-<div class="card"><h3>${M.cycles?`Still alive after ${M.cycles} visits and a garbage collection`:'More instances at the end than at the start'}</h3><p class="muted">${M.cycles?'One or more extra instances per visit usually means a leak.':'Expected for whatever is still on screen.'}</p>${table(['Class','Extra instances','Size'],[...M.growth].sort((a,b)=>b.app-a.app).slice(0,15).map(g=>[name(g.type,g.app),g.instances.toLocaleString('en'),size(g.bytes)]),'Nothing grew.')}</div>
+<div class="card"><h3>${M.cycles?`Still alive after ${M.cycles} visits and a garbage collection`:'More instances at the end than at the start'}</h3><p class="muted">${M.cycles?'One or more extra instances per visit usually means a leak.':'Expected for whatever is still on screen.'}</p>${table(['Class','Extra instances','Size'],[...M.growth].sort((a,b)=>b.app-a.app).slice(0,15).map(g=>[name(g.type,g.app,g.heldBy&&'kept alive by '+g.heldBy),g.instances.toLocaleString('en'),size(g.bytes)]),'Nothing grew.')}</div>
 <div class="card"><h3>Most allocated</h3>${table(['Class','Instances','Size'],M.allocations.slice(0,15).map(a=>[name(a.type,a.app),a.instances.toLocaleString('en'),size(a.bytes)]),'No data.')}</div>`;
 
 const order=['Dart code','Flutter engine','Assets','Other native code','Java and Kotlin','Platform resources'],sum={};let all=0;

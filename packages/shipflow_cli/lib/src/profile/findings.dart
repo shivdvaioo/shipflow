@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'model.dart';
+import 'source.dart';
 
 enum Severity { high, medium, low }
 
@@ -13,6 +14,7 @@ class Finding {
     required this.evidence,
     required this.advice,
     this.screen,
+    this.source,
   });
 
   /// Stable id: jank, cpu, rebuild, leak, asset, slow_request, ...
@@ -23,6 +25,9 @@ class Finding {
   final String advice;
   final String? screen;
 
+  /// The line in the app's code to look at first.
+  final SourceLine? source;
+
   Map<String, dynamic> toJson() => {
     'kind': kind,
     'severity': severity.name,
@@ -30,17 +35,26 @@ class Finding {
     'evidence': evidence,
     'advice': advice,
     'screen': screen,
+    if (source case final at?)
+      'source': {'file': at.file, 'line': at.line, 'code': at.code},
   };
 }
 
 /// Rule-based review of a profile, most severe first.
-List<Finding> findProblems(Profile profile) => [
+/// Pass the app's [source] to get the lines behind the findings.
+List<Finding> findProblems(
+  Profile profile, {
+  AppSource source = const AppSource({}),
+}) => [
   for (final screen in profile.screens) ...[
-    if (profile.hasRealTimings) ...[..._jank(screen, profile), ..._cpu(screen)],
-    ..._rebuilds(screen),
+    if (profile.hasRealTimings) ...[
+      ..._jank(screen, profile),
+      ..._cpu(screen, source),
+    ],
+    ..._rebuilds(screen, source),
     ..._rendering(screen),
   ],
-  ..._leaks(profile.memory),
+  ..._leaks(profile.memory, source),
   ..._images(profile.images),
   ..._size(profile.size),
   ..._network(profile.requests),
@@ -93,7 +107,7 @@ Iterable<Finding> _jank(ScreenProfile screen, Profile profile) sync* {
   if (raster != null) yield raster;
 }
 
-Iterable<Finding> _cpu(ScreenProfile screen) sync* {
+Iterable<Finding> _cpu(ScreenProfile screen, AppSource source) sync* {
   final total = screen.cpu.totalMs;
   for (final f in screen.cpu.app.take(3)) {
     if (f.ms < 8 || f.ms / total < 0.1) continue;
@@ -102,6 +116,7 @@ Iterable<Finding> _cpu(ScreenProfile screen) sync* {
       f.ms >= 50 ? Severity.high : Severity.medium,
       '${f.name} is expensive on ${screen.name}',
       screen: screen.name,
+      source: source.functionNamed(f.name, f.url),
       evidence:
           '${_ms(f.ms)} per visit, '
           '${(f.ms / total * 100).toStringAsFixed(0)}% of the CPU time (${f.url}).',
@@ -113,7 +128,7 @@ Iterable<Finding> _cpu(ScreenProfile screen) sync* {
   }
 }
 
-Iterable<Finding> _rebuilds(ScreenProfile screen) sync* {
+Iterable<Finding> _rebuilds(ScreenProfile screen, AppSource source) sync* {
   if (screen.tracedFrames < 10) return;
   // Widgets nested in each other rebuild equally often and have one cause.
   final groups = <List<Rebuild>>[];
@@ -136,6 +151,7 @@ Iterable<Finding> _rebuilds(ScreenProfile screen) sync* {
       Severity.medium,
       '${r.widget} rebuilds in most frames on ${screen.name}',
       screen: screen.name,
+      source: source.classNamed(r.widget.split('<').first),
       evidence:
           '${r.builds} builds, in ${r.frames} of ${screen.tracedFrames} frames'
           '${others.isEmpty ? '' : ', together with $others'}.',
@@ -202,21 +218,57 @@ Iterable<Finding> _images(List<ImageUse> images) sync* {
   }
 }
 
-Iterable<Finding> _leaks(MemoryProfile memory) sync* {
+Iterable<Finding> _leaks(MemoryProfile memory, AppSource source) sync* {
   // One per visit is the signature of a leak; caches grow once and stop.
   if (memory.cycles == 0) return; // A recording visits nothing repeatedly.
-  for (final g in memory.growth.where((g) => g.isApp)) {
-    if (g.instances < memory.cycles) continue;
+  final leaks = [
+    for (final g in memory.growth)
+      if (g.isApp && g.instances >= memory.cycles) g,
+  ];
+  final types = {for (final g in leaks) g.type};
+  // An object held by another leaked one goes away together with it. Two that
+  // hold each other are both kept.
+  bool isConsequence(String type) =>
+      (memory.holders[type]?.types ?? const {}).any(
+        (t) =>
+            t != type &&
+            types.contains(t) &&
+            !(memory.holders[t]?.types.contains(type) ?? false),
+      );
+  for (final g in leaks) {
+    if (isConsequence(g.type)) continue;
+    final holder = memory.holders[g.type];
+    final alsoHeld = [
+      for (final t in types)
+        if (t != g.type &&
+            isConsequence(t) &&
+            memory.holders[t]!.types.contains(g.type))
+          t,
+    ];
+    final causes = source.leakCauses(g.type);
+    // The callback seen in memory tells which registration it was.
+    final proven = holder?.callback == null
+        ? null
+        : causes.where((c) => c.callback == holder!.callback).firstOrNull;
+    final cause = proven ?? causes.firstOrNull;
     yield Finding(
       'leak',
       Severity.high,
       '${g.type} is leaking',
-      evidence:
-          '${g.instances} more live instances after ${memory.cycles} visits '
-          'and a garbage collection.',
-      advice:
-          'Something still references it: remove listeners, cancel timers and '
-          'stream subscriptions, and dispose controllers in dispose().',
+      evidence: [
+        '${g.instances} more live instances after ${memory.cycles} visits '
+            'and a garbage collection.',
+        if (holder != null && holder.path.isNotEmpty)
+          'Kept alive by ${holder.path}.',
+        if (alsoHeld.isNotEmpty) 'It also keeps ${alsoHeld.join(', ')}.',
+      ].join(' '),
+      source: cause?.at ?? source.classNamed(g.type),
+      advice: cause == null
+          ? 'Something still references it: remove listeners, cancel timers '
+                'and stream subscriptions, and dispose controllers in dispose().'
+          : proven != null
+          ? cause.fix
+          : 'Possible cause: ${cause.fix}',
     );
   }
 }
@@ -294,13 +346,37 @@ String _ms(double v) => '${v.toStringAsFixed(1)} ms';
 /// text is part of the title.
 List<Finding> withoutIgnored(List<Finding> findings, List<String> rules) => [
   for (final f in findings)
-    if (!rules.any((rule) {
-      final [kind, ...text] = rule.split(':');
-      return kind == f.kind &&
-          '${f.title} ${f.evidence}'.contains(text.join(':'));
-    }))
-      f,
+    if (!rules.any((rule) => matches(f, rule))) f,
 ];
+
+/// Whether [f] is of the kind in [rule], `kind` or `kind:part of the text`.
+bool matches(Finding f, String rule) {
+  final [kind, ...text] = rule.split(':');
+  return kind == f.kind &&
+      '${f.title} ${f.evidence} ${f.advice}'.contains(text.join(':'));
+}
+
+/// What changed between two profiles of the same screens, else null.
+String? changesSince(Map<String, dynamic> before, Map<String, dynamic> after) {
+  Object? scope(Map<String, dynamic> profile) => [
+    profile['device'],
+    for (final s in profile['screens'] as List) (s as Map)['name'],
+  ].join('\n');
+  if (scope(before) != scope(after)) return null;
+  Set<String> titles(Map<String, dynamic> profile) => {
+    for (final f in profile['findings'] as List) (f as Map)['title'] as String,
+  };
+  final old = titles(before), now = titles(after);
+  final fixed = old.difference(now), added = now.difference(old);
+  return [
+    '#### Since the last profile',
+    '',
+    if (fixed.isEmpty && added.isEmpty) '- The same findings as before',
+    for (final title in fixed) '- ✅ Gone: $title',
+    for (final title in added) '- 🆕 New: $title',
+    '',
+  ].join('\n');
+}
 
 /// Short version for a pull request comment.
 String findingsMarkdown(List<Finding> findings) {
@@ -314,7 +390,11 @@ String findingsMarkdown(List<Finding> findings) {
     '### 🔍 Profiler: ${findings.length} thing${findings.length == 1 ? '' : 's'} to look at',
     '',
     for (final f in findings.take(10))
-      '- ${icons[f.severity]} **${f.title}** · ${f.evidence}  \n  _${f.advice}_',
+      [
+        '- ${icons[f.severity]} **${f.title}** · ${f.evidence}  ',
+        if (f.source case final at?) '  `${at.file}:${at.line}` `${at.code}`  ',
+        '  _${f.advice}_',
+      ].join('\n'),
     if (findings.length > 10)
       '- … and ${findings.length - 10} more in the report',
     '',

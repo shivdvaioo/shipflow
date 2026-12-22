@@ -3,6 +3,7 @@ import 'package:shipflow_cli/src/profile/app_size.dart';
 import 'package:shipflow_cli/src/profile/findings.dart';
 import 'package:shipflow_cli/src/profile/model.dart';
 import 'package:shipflow_cli/src/profile/report.dart';
+import 'package:shipflow_cli/src/profile/source.dart';
 import 'package:shipflow_cli/src/profile/target.dart';
 import 'package:test/test.dart';
 import 'package:vm_service/vm_service.dart' hide Frame;
@@ -290,6 +291,91 @@ void main() {
       );
       expect(withoutIgnored(leaks, ['leak']), isEmpty);
       expect(withoutIgnored(leaks, ['jank']), hasLength(2));
+    });
+
+    test('leaks say what holds the object, and group what it holds', () {
+      Growth grown(String type) =>
+          (type: type, isApp: true, instances: 5, bytes: 1);
+      InstanceRef instance(String type, {String kind = 'PlainInstance'}) =>
+          InstanceRef(
+            id: type,
+            kind: kind,
+            identityHashCode: 0,
+            classRef: ClassRef(id: type, name: type),
+          );
+      final state = describeHolder(
+        RetainingPath(
+          elements: [
+            RetainingObject(value: instance('_CartState')),
+            RetainingObject(
+              value: instance('_Closure', kind: 'Closure')
+                ..closureFunction = FuncRef(
+                  id: 'f',
+                  name: '_onCart',
+                  owner: ClassRef(id: 'c', name: '_CartState'),
+                ),
+            ),
+            RetainingObject(value: instance('_List', kind: 'List')),
+            RetainingObject(value: instance('Cart'), parentField: '_listeners'),
+          ],
+        ),
+      );
+      expect(state.path, 'Cart._listeners → _CartState._onCart()');
+      expect(state.callback, '_onCart');
+
+      final finding = findProblems(
+        Profile(
+          device: 'test',
+          isEmulator: false,
+          hasRealTimings: true,
+          frameBudgetMs: 16.7,
+          screens: [screen()],
+          memory: MemoryProfile(
+            heapBytes: 1,
+            externalBytes: 1,
+            processBytes: 1,
+            cycles: 5,
+            allocations: [],
+            growth: [grown('CartScreen'), grown('_CartState')],
+            holders: {
+              '_CartState': state,
+              'CartScreen': const Holder(
+                path: '_CartState._widget',
+                types: {'_CartState', 'Cart'},
+              ),
+            },
+          ),
+          size: [],
+          requests: [],
+        ),
+        source: const AppSource({
+          'lib/cart.dart':
+              'class _CartState {\n  f() => cart.addListener(_onCart);\n}',
+        }),
+      ).single;
+      expect(finding.title, '_CartState is leaking');
+      expect(finding.evidence, contains('It also keeps CartScreen.'));
+      expect(finding.source?.line, 2);
+      expect(
+        finding.advice,
+        'Add `cart.removeListener(_onCart);` to dispose().',
+      );
+    });
+
+    test('a second profile shows what changed', () {
+      Map<String, dynamic> run(List<String> titles) => {
+        'device': 'x',
+        'screens': [
+          {'name': 'cart'},
+        ],
+        'findings': [
+          for (final t in titles) {'title': t},
+        ],
+      };
+      final text = changesSince(run(['a', 'b']), run(['b', 'c']));
+      expect(text, contains('Gone: a'));
+      expect(text, contains('New: c'));
+      expect(changesSince(run([])..['device'] = 'y', run([])), isNull);
     });
 
     test('leaks need one instance per visit', () {

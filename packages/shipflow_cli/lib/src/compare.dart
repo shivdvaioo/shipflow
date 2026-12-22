@@ -112,7 +112,9 @@ Report compare(BenchResult result, {Limits limits = const Limits()}) {
     } else if (after == null) {
       rows.add(Row(metric, Verdict.removed, base: median(before)));
     } else {
-      rows.add(_compareTimes(metric, before, after, limits));
+      rows.add(
+        _compareTimes(metric, before, after, limits, result.launchesPerTurn),
+      );
     }
   }
 
@@ -145,10 +147,11 @@ Row _compareTimes(
   List<double> before,
   List<double> after,
   Limits limits,
+  int? turn,
 ) {
   final base = median(before);
   final head = median(after);
-  final interval = bootstrapDelta(before, after);
+  final interval = bootstrapDelta(before, after, turn: turn);
   final change = head - base;
   // Within the limits, or too small for the device to resolve.
   final small =

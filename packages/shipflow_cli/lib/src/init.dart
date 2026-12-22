@@ -32,7 +32,7 @@ class AppInfo {
     ];
     return AppInfo(
       package: package,
-      folder: _folderInRepository(app),
+      folder: folderInRepository(app),
       applicationId: RegExp(
         r'''applicationId\s*=?\s*["']([\w.]+)["']''',
       ).firstMatch(gradle)?[1],
@@ -63,7 +63,7 @@ class AppInfo {
     return name.isEmpty ? 'main' : name.replaceFirst('origin/', '');
   }
 
-  static String _folderInRepository(Directory app) {
+  static String folderInRepository(Directory app) {
     final git = Process.runSync('git', [
       'rev-parse', '--show-prefix', //
     ], workingDirectory: app.path);
@@ -140,7 +140,7 @@ String _workflow(AppInfo app, String ref) {
     if (flavor != null)
       'flavor: $flavor${app.flavors.length > 1 ? ' # or ${app.flavors.skip(1).join(', ')}' : ''}',
     if (app.flutterVersion != null) 'flutter-version: ${app.flutterVersion}',
-    r'base-ref: ${{ inputs.base || github.event.pull_request.base.sha }}',
+    r"base-ref: ${{ github.event_name == 'schedule' && '30 days ago' || inputs.base || github.event.pull_request.base.sha }}",
     'shipflow-ref: $ref',
     '# Turn these on once the numbers look right:',
     'check-format: false',
@@ -157,6 +157,10 @@ on:
       base:
         description: Branch, tag or commit to compare with
         default: ${app.defaultBranch}
+  # Many small slowdowns pass one by one. Once a week, compare with the code
+  # from 30 days ago.
+  schedule:
+    - cron: "0 4 * * 1"
 
 permissions:
   contents: read

@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:shipflow_cli/src/calibrate.dart';
 import 'package:shipflow_cli/src/compare.dart';
 import 'package:shipflow_cli/src/result.dart';
 import 'package:shipflow_cli/src/stats.dart';
@@ -40,6 +41,37 @@ void main() {
     expect(interval, bootstrapDelta(base, head));
     expect(interval.low, lessThan(0.25));
     expect(interval.high, greaterThan(0.20));
+  });
+
+  test('one bad turn does not count as many independent samples', () {
+    // The machine was slow during one of head's four turns.
+    final base = [for (var i = 0; i < 20; i++) 800.0 + i % 5];
+    final head = [
+      for (var i = 0; i < 20; i++) (i < 5 ? 1000.0 : 800.0) + i % 5,
+    ];
+    final flat = bootstrapDelta(base, head);
+    final byTurn = bootstrapDelta(base, head, turn: 5);
+    expect(byTurn.high, greaterThan(flat.high));
+  });
+
+  test('calibration counts false alarms and caught slowdowns', () {
+    final c = calibrate([
+      BenchResult(
+        base: Variant(
+          apkBytes: 1,
+          samples: {'startup': launches(800, seed: 1)},
+        ),
+        head: Variant(
+          apkBytes: 1,
+          samples: {'startup': launches(800, seed: 2)},
+        ),
+        launchesPerTurn: 5,
+      ),
+    ]);
+    expect(c.comparisons, 16);
+    expect(c.falseAlarms, 0);
+    expect(c.caught[0.1], 0); // Below the limit of 12%.
+    expect(c.caught[0.3], 1);
   });
 
   test('identical builds never fail, whatever the noise', () {

@@ -17,25 +17,42 @@ typedef Interval = ({double low, double high});
 ///
 /// Benchmark samples are skewed (a slow launch is much slower, a fast one is
 /// only slightly faster), so this avoids assuming a normal distribution.
+/// Launches of one turn share the machine's state and are not independent, so
+/// whole [turn]s are resampled first and launches within them second. Turns of
+/// base and head that ran next to each other are drawn together. Without equal,
+/// complete turns every launch counts for itself.
 /// The seed is fixed: the same samples always give the same verdict.
 Interval bootstrapDelta(
   List<double> base,
   List<double> head, {
+  int? turn,
   int resamples = 5000,
   int seed = 42,
 }) {
   final random = Random(seed);
-  List<double> resample(List<double> source) => List.generate(
-    source.length,
-    (_) => source[random.nextInt(source.length)],
-    growable: false,
-  );
+  double delta() {
+    List<double> pick(List<double> from, int start, int count) => [
+      for (var i = 0; i < count; i++) from[start + random.nextInt(count)],
+    ];
+    if (turn == null ||
+        base.length != head.length ||
+        base.length < 2 * turn ||
+        base.length % turn != 0) {
+      return median(pick(head, 0, head.length)) /
+              median(pick(base, 0, base.length)) -
+          1;
+    }
+    final turns = base.length ~/ turn;
+    final starts = [
+      for (var i = 0; i < turns; i++) random.nextInt(turns) * turn,
+    ];
+    return median([for (final s in starts) ...pick(head, s, turn)]) /
+            median([for (final s in starts) ...pick(base, s, turn)]) -
+        1;
+  }
 
-  final deltas = List.generate(
-    resamples,
-    (_) => median(resample(head)) / median(resample(base)) - 1,
-    growable: false,
-  )..sort();
+  final deltas = List.generate(resamples, (_) => delta(), growable: false)
+    ..sort();
   return (
     low: deltas[(resamples * 0.025).floor()],
     high: deltas[(resamples * 0.975).ceil() - 1],

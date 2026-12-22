@@ -51,12 +51,24 @@ jobs:
       working-directory: app
       application-id: io.github.shivdvaioo.shipflow_demo
       bench-args: --dart-define=SHIPFLOW_FLAWS=true
-      profile-args: --expect cpu,rebuild,leak,intrinsics
+      profile-args: --expect cpu,rebuild,leak:removeListener(_onCartChanged),intrinsics
       rounds: 1
       integration-tests: false
       ios: ${{ github.event_name == 'schedule' || inputs.ios }}
-      ios-profile-args: --expect rebuild,leak,intrinsics
+      ios-profile-args: --expect rebuild,leak:removeListener(_onCartChanged),intrinsics
       report-name: flaws
+
+  # On a manual run, the newest commit is compared with itself.
+  drift:
+    name: Drift over 30 days
+    uses: ./.github/workflows/flutter-quality.yml
+    with:
+      working-directory: app
+      application-id: io.github.shivdvaioo.shipflow_demo
+      base-ref: ${{ github.event_name == 'schedule' && '30 days ago' || '0 days ago' }}
+      integration-tests: false
+      profile: false
+      report-name: drift
 
   branches:
     name: Compare two branches

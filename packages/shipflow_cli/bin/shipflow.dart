@@ -5,15 +5,18 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:shipflow_cli/src/bench.dart';
 import 'package:shipflow_cli/src/branches.dart';
+import 'package:shipflow_cli/src/calibrate.dart';
 import 'package:shipflow_cli/src/compare.dart';
 import 'package:shipflow_cli/src/coverage.dart';
 import 'package:shipflow_cli/src/device.dart';
 import 'package:shipflow_cli/src/history.dart';
 import 'package:shipflow_cli/src/init.dart';
+import 'package:shipflow_cli/src/mcp.dart';
 import 'package:shipflow_cli/src/profile/collector.dart';
 import 'package:shipflow_cli/src/profile/findings.dart';
 import 'package:shipflow_cli/src/profile/model.dart';
 import 'package:shipflow_cli/src/profile/report.dart';
+import 'package:shipflow_cli/src/profile/source.dart';
 import 'package:shipflow_cli/src/profile/target.dart';
 import 'package:shipflow_cli/src/release.dart';
 import 'package:shipflow_cli/src/result.dart';
@@ -28,6 +31,8 @@ Future<void> main(List<String> args) async {
         ..addCommand(BenchCommand())
         ..addCommand(CompareCommand())
         ..addCommand(CompareBranchesCommand())
+        ..addCommand(CalibrateCommand())
+        ..addCommand(McpCommand())
         ..addCommand(ProfileCommand())
         ..addCommand(RecordCommand())
         ..addCommand(InitCommand())
@@ -176,45 +181,53 @@ class CompareBranchesCommand extends Command<int> {
   @override
   final description =
       'Build two branches and compare their speed on a connected Android '
-      'device.\nYour checkout is not touched; uncommitted changes are not '
-      'measured.';
+      'device.\nWithout <head> it measures your uncommitted changes. Your checkout '
+      'is not touched.';
   @override
   String get invocation =>
-      'shipflow compare-branches [options] <base> <head> '
+      'shipflow compare-branches [options] <base> [<head>] '
       '[-- flutter build arguments]';
 
   @override
   Future<int> run() async {
     final options = argResults!;
-    if (options.rest.length < 2) usageException('Pass two branches.');
-    final [base, head, ...buildArgs] = options.rest;
+    final names = options.rest.takeWhile((a) => !a.startsWith('-')).toList();
+    if (names.isEmpty || names.length > 2) {
+      usageException('Pass one or two branches.');
+    }
+    final buildArgs = options.rest.skip(names.length).toList();
+    final base = names.first, head = names.elementAtOrNull(1);
     final app = AppInfo.read(Directory.current, _pubspecName());
     final package = options.option('package') ?? app.applicationId;
     if (package == null) usageException('Pass --package.');
 
     final device = _device(options);
-    final temp = Directory.systemTemp.createTempSync('shipflow');
+    final builder = BranchBuilder(
+      app: Directory.current,
+      folder: app.folder,
+      // Also fails early if no device is connected.
+      platform: targetPlatform(
+        await device.shell(['getprop', 'ro.product.cpu.abi']),
+      ),
+      temp: Directory.systemTemp.createTempSync('shipflow'),
+      target: options.option('target')!,
+      setup: options.option('setup'),
+      buildArgs: buildArgs,
+    );
+    final interrupt = ProcessSignal.sigint.watch().listen((_) {
+      builder.cleanUp();
+      exit(130);
+    });
     try {
-      final builder = BranchBuilder(
-        app: Directory.current,
-        folder: app.folder,
-        temp: temp,
-        // Also fails early if no device is connected.
-        platform: targetPlatform(
-          await device.shell(['getprop', 'ro.product.cpu.abi']),
-        ),
-        target: options.option('target')!,
-        setup: options.option('setup'),
-        buildArgs: buildArgs,
-      );
-      final commits = [
-        await builder.resolve(base),
-        await builder.resolve(head),
-      ];
-      stdout.writeln('Building $base (${commits[0].substring(0, 8)})');
-      final baseApk = await builder.build(commits[0], 'base');
-      stdout.writeln('Building $head (${commits[1].substring(0, 8)})');
-      final headApk = await builder.build(commits[1], 'head');
+      final baseCommit = await builder.resolve(base);
+      final headCommit = head == null
+          ? await builder.snapshot()
+          : await builder.resolve(head);
+      final headName = head ?? 'your uncommitted changes';
+      stdout.writeln('Building $base (${baseCommit.substring(0, 8)})');
+      final baseApk = await builder.build(baseCommit, 'base');
+      stdout.writeln('Building $headName (${headCommit.substring(0, 8)})');
+      final headApk = await builder.build(headCommit, 'head');
 
       final result = await BenchRunner(
         device,
@@ -224,11 +237,95 @@ class CompareBranchesCommand extends Command<int> {
       ).run(headApk: headApk, baseApk: baseApk);
       result.write(options.option('out')!);
       final report = compare(result, limits: _limits(options));
-      stdout.write('\nBase: $base, head: $head\n\n${report.toMarkdown()}');
+      stdout.write('\nBase: $base, head: $headName\n\n${report.toMarkdown()}');
       return report.failed ? 1 : 0;
     } finally {
-      temp.deleteSync(recursive: true);
+      await interrupt.cancel();
+      builder.cleanUp();
     }
+  }
+}
+
+class CalibrateCommand extends Command<int> {
+  CalibrateCommand() {
+    _addLimitOptions(argParser);
+  }
+
+  @override
+  final name = 'calibrate';
+  @override
+  final description =
+      'Check how reliable the gate is on your machine.\nTakes results of '
+      '`shipflow bench` where --base and --head are the same APK.';
+  @override
+  String get invocation => 'shipflow calibrate [options] <result.json>...';
+
+  @override
+  int run() {
+    final options = argResults!;
+    if (options.rest.isEmpty) usageException('Pass at least one result file.');
+    final c = calibrate(
+      options.rest.map(BenchResult.read),
+      limits: _limits(options),
+    );
+    String percent(double v) => '${(v * 100).toStringAsFixed(0)}%';
+    stdout.writeln(
+      '${c.falseAlarms} false alarms in ${c.comparisons} comparisons of '
+      'identical builds.',
+    );
+    for (final MapEntry(key: size, value: share) in c.caught.entries) {
+      stdout.writeln(
+        'A startup that is ${percent(size)} slower is caught '
+        '${percent(share)} of the time.',
+      );
+    }
+    return 0;
+  }
+}
+
+class McpCommand extends Command<int> {
+  McpCommand() {
+    argParser
+      ..addOption('package', help: 'See `compare-branches`.')
+      ..addOption('setup', help: 'See `compare-branches`.');
+  }
+
+  @override
+  final name = 'mcp';
+  @override
+  final description =
+      'Let an AI coding tool profile this app and prove that its fixes work.\n'
+      'Speaks the Model Context Protocol on stdin and stdout. Arguments after '
+      '-- go to every build.';
+
+  @override
+  Future<int> run() async {
+    await McpServer(
+      _runSelf,
+      setup: argResults!.option('setup'),
+      package: argResults!.option('package'),
+      buildArgs: argResults!.rest,
+    ).serve(stdin, stdout);
+    return 0;
+  }
+
+  /// A separate process, because commands print and stdout is the protocol.
+  static Future<({int exitCode, String output})> _runSelf(
+    List<String> args,
+  ) async {
+    final result = await Process.run(Platform.resolvedExecutable, [
+      ...Platform.executableArguments,
+      Platform.script.toFilePath(),
+      ...args,
+    ]);
+    final output = '${result.stdout}${result.stderr}'.trim();
+    const limit = 20000; // The report is at the end, build logs before it.
+    return (
+      exitCode: result.exitCode,
+      output: output.length > limit
+          ? output.substring(output.length - limit)
+          : output,
+    );
   }
 }
 
@@ -296,7 +393,9 @@ class ProfileCommand extends Command<int> {
 
     final findings = _writeReport(out, profile, options.multiOption('ignore'));
     final found = {for (final f in findings) f.kind};
-    final missing = options.multiOption('expect').toSet().difference(found);
+    final missing = options
+        .multiOption('expect')
+        .where((rule) => !findings.any((f) => matches(f, rule)));
     if (missing.isNotEmpty) {
       stderr.writeln('Expected findings are missing: ${missing.join(', ')}');
       return 1;
@@ -351,12 +450,24 @@ List<Finding> _writeReport(
   Profile profile,
   List<String> ignore,
 ) {
-  final findings = withoutIgnored(findProblems(profile), ignore);
+  final app = Directory.current;
+  final findings = withoutIgnored(
+    findProblems(profile, source: AppSource.read(app)),
+    ignore,
+  );
   final json = {
     ...profile.toJson(),
     'findings': [for (final f in findings) f.toJson()],
   };
-  final markdown = findingsMarkdown(findings);
+  final previous = File('${out.path}/profile.json');
+  final markdown = [
+    findingsMarkdown(findings),
+    if (previous.existsSync())
+      ?changesSince(
+        jsonDecode(previous.readAsStringSync()) as Map<String, dynamic>,
+        json,
+      ),
+  ].join('\n');
   File('${out.path}/profile.json').writeAsStringSync(jsonEncode(json));
   File('${out.path}/report.html').writeAsStringSync(reportHtml(json));
   File('${out.path}/summary.md').writeAsStringSync(markdown);
@@ -364,7 +475,29 @@ List<Finding> _writeReport(
     ..writeln('\n$markdown')
     ..writeln('Report: ${File('${out.path}/report.html').absolute.path}')
     ..writeln('Trace:  open ${out.path}/trace.pftrace in ui.perfetto.dev');
+  if (Platform.environment['GITHUB_ACTIONS'] == 'true') {
+    _annotate(findings, AppInfo.folderInRepository(app));
+  }
   return findings;
+}
+
+/// Shows findings next to the code in a pull request.
+void _annotate(List<Finding> findings, String folder) {
+  String escape(String text) => text
+      .replaceAll('%', '%25')
+      .replaceAll('\r', '%0D')
+      .replaceAll('\n', '%0A');
+  String property(String text) =>
+      escape(text).replaceAll(':', '%3A').replaceAll(',', '%2C');
+  final prefix = folder == '.' ? '' : '$folder/';
+  for (final f in findings) {
+    if (f.source case final at?) {
+      stdout.writeln(
+        '::warning file=${property('$prefix${at.file}')},line=${at.line},'
+        'title=${property(f.title)}::${escape('${f.evidence} ${f.advice}')}',
+      );
+    }
+  }
 }
 
 class RecordCommand extends Command<int> {
