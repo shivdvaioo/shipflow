@@ -74,10 +74,23 @@ generation, monorepos and signed store releases from a git tag.
 
 ## Why you need it
 
+**New features should not cost you the quality of your app.**
+
+A small app is easy to keep fast: one person knows every screen. Then it grows.
+More features, more packages, more people, and nobody can hold all of it in their
+head. A change to the cart slows down the home screen, and the person who made it
+never opens the home screen.
+
 Apps rarely become slow in one day. Every release adds a little: a listener that
 is never removed, a sort inside `build()`, one more service started in `main()`.
-Nobody sees it in review, and it feels fine on a developer's phone. Then the
-one-star reviews arrive, from people with cheaper phones.
+Each one passes review, because each one looks harmless, and it feels fine on a
+developer's phone. Then the one-star reviews arrive, from people with cheaper
+phones, and finding the cause means digging through months of changes.
+
+The bigger the app, the less you can rely on people noticing. ShipFlow measures
+every screen you list, on every pull request, so your team can keep building
+features quickly and hear about a slowdown while the change is still small and
+easy to fix.
 
 | The problem | Without ShipFlow | With ShipFlow |
 |---|---|---|
