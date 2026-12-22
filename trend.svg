@@ -12,13 +12,16 @@
 <line x1="56" x2="610" y1="40.0" y2="40.0" stroke="#e4e7eb"/>
 <text x="48" y="44.0" text-anchor="end" fill="#59636e">2000</text>
 <circle cx="56.0" cy="97.6" r="2.5" fill="#2a78d6"/>
-<polyline points="56.0,97.6" fill="none" stroke="#2a78d6" stroke-width="2"/>
+<circle cx="610.0" cy="83.7" r="2.5" fill="#2a78d6"/>
+<polyline points="56.0,97.6 610.0,83.7" fill="none" stroke="#2a78d6" stroke-width="2"/>
 <circle cx="56.0" cy="259.9" r="2.5" fill="#d9622b"/>
-<polyline points="56.0,259.9" fill="none" stroke="#d9622b" stroke-width="2"/>
+<circle cx="610.0" cy="259.6" r="2.5" fill="#d9622b"/>
+<polyline points="56.0,259.9 610.0,259.6" fill="none" stroke="#d9622b" stroke-width="2"/>
 <circle cx="56.0" cy="261.4" r="2.5" fill="#1f9d6b"/>
-<polyline points="56.0,261.4" fill="none" stroke="#1f9d6b" stroke-width="2"/>
-<text x="620" y="265.4" fill="#1f9d6b">screen.cart 23</text>
-<text x="620" y="250.4" fill="#d9622b">screen.product 37</text>
-<text x="620" y="101.6" fill="#2a78d6">startup 1486</text>
-<text x="56" y="288" fill="#59636e">last 1 commits, newest on the right</text>
+<circle cx="610.0" cy="261.2" r="2.5" fill="#1f9d6b"/>
+<polyline points="56.0,261.4 610.0,261.2" fill="none" stroke="#1f9d6b" stroke-width="2"/>
+<text x="620" y="265.2" fill="#1f9d6b">screen.cart 25</text>
+<text x="620" y="250.2" fill="#d9622b">screen.product 40</text>
+<text x="620" y="87.7" fill="#2a78d6">startup 1610</text>
+<text x="56" y="288" fill="#59636e">last 2 commits, newest on the right</text>
 </svg>
