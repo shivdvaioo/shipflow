@@ -351,7 +351,9 @@ class ProfileCollector {
     bool Function(List<String> rpcs) ready,
     String goal,
   ) async {
-    final deadline = DateTime.now().add(timeout);
+    // Debug builds are several times slower, most of all on a busy simulator.
+    final limit = target.hasRealTimings ? timeout : timeout * 5;
+    final deadline = DateTime.now().add(limit);
     while (DateTime.now().isBefore(deadline)) {
       final vm = await _vm.getVM();
       for (final ref in vm.isolates ?? <IsolateRef>[]) {
@@ -362,7 +364,10 @@ class ProfileCollector {
       }
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
-    throw DeviceException('the app did not $goal within ${timeout.inSeconds}s');
+    throw DeviceException(
+      'the app did not $goal within ${limit.inSeconds}s. '
+      'Pass a longer --timeout if the device is slow.',
+    );
   }
 
   Future<int?> _engineStart() async {
