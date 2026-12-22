@@ -369,6 +369,30 @@ void main() {
       );
     });
 
+    test('growth without a cause in the code is not called a leak', () {
+      final finding = findProblems(
+        Profile(
+          device: 'test',
+          isEmulator: false,
+          hasRealTimings: true,
+          frameBudgetMs: 16.7,
+          screens: [screen()],
+          memory: MemoryProfile(
+            heapBytes: 1,
+            externalBytes: 1,
+            processBytes: 1,
+            cycles: 5,
+            allocations: [],
+            growth: [(type: 'Story', isApp: true, instances: 5, bytes: 1)],
+          ),
+          size: [],
+          requests: [],
+        ),
+      ).single;
+      expect(finding.title, 'Story may be leaking');
+      expect(finding.severity, Severity.medium);
+    });
+
     test('a second profile shows what changed', () {
       Map<String, dynamic> run(List<String> titles) => {
         'device': 'x',

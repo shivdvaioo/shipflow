@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'logcat.dart';
@@ -9,12 +10,18 @@ class DeviceException implements Exception {
   String toString() => message;
 }
 
+/// The connection to the device stopped answering.
+class DeviceTimeout extends DeviceException {
+  DeviceTimeout(super.message);
+}
+
 /// The connected Android device, driven through `adb`.
 class Device {
   Device({
     this.adbPath = 'adb',
     this.timeout = const Duration(seconds: 60),
     this.replaceApp = false,
+    this.answerLimit = const Duration(minutes: 1),
   });
 
   final String adbPath;
@@ -24,11 +31,29 @@ class Device {
 
   /// Allows wiping an installed copy of the app from a physical device.
   final bool replaceApp;
+
+  /// How long `adb` may take to answer. It waits forever when the connection
+  /// to the device drops halfway.
+  final Duration answerLimit;
   int _launchId = 0;
   bool _prepared = false;
 
-  Future<String> adb(List<String> args, {bool allowFailure = false}) async {
-    final result = await Process.run(adbPath, args);
+  /// Runs `adb`. A call without an answer is stopped after [limit] and, unless
+  /// [retry] is off, made once more.
+  Future<String> adb(
+    List<String> args, {
+    bool allowFailure = false,
+    bool retry = true,
+    Duration? limit,
+  }) async {
+    ProcessResult result;
+    try {
+      result = await _run(args, limit ?? answerLimit);
+    } on DeviceTimeout catch (e) {
+      if (!retry) rethrow;
+      stderr.writeln('${e.message} Trying again.');
+      result = await _run(args, limit ?? answerLimit);
+    }
     if (result.exitCode != 0 && !allowFailure) {
       throw DeviceException(
         'adb ${args.join(' ')} failed: ${result.stderr}${result.stdout}',
@@ -37,16 +62,42 @@ class Device {
     return result.stdout as String;
   }
 
-  Future<String> shell(List<String> args) => adb(['shell', ...args]);
+  Future<ProcessResult> _run(List<String> args, Duration limit) async {
+    final process = await Process.start(adbPath, args);
+    try {
+      final (output, errors, exitCode) = await (
+        process.stdout.transform(systemEncoding.decoder).join(),
+        process.stderr.transform(systemEncoding.decoder).join(),
+        process.exitCode,
+      ).wait.timeout(limit);
+      return ProcessResult(process.pid, exitCode, output, errors);
+    } on TimeoutException {
+      process.kill(ProcessSignal.sigkill);
+      throw DeviceTimeout(
+        'adb ${args.join(' ')} gave no answer within ${limit.inSeconds}s.',
+      );
+    }
+  }
+
+  Future<String> shell(
+    List<String> args, {
+    bool retry = true,
+    Duration? limit,
+  }) => adb(['shell', ...args], retry: retry, limit: limit);
+
+  /// Installing and compiling a big app takes minutes on a slow phone.
+  Duration get _slowLimit => answerLimit * 5;
 
   /// Replaces [package] with [apk]; returns its launcher activity.
   Future<String> install(String apk, String package) async {
     if (!_prepared) await _prepare(package);
     // Builds may be signed with different debug keys, so replace fully.
     await adb(['uninstall', package], allowFailure: true);
-    await adb(['install', '-g', apk]);
+    await adb(['install', '-r', '-g', apk], limit: _slowLimit);
     // Compile ahead of time, otherwise ART's JIT adds noise to every launch.
-    await shell(['cmd', 'package', 'compile', '-m', 'speed', '-f', package]);
+    await shell([
+      'cmd', 'package', 'compile', '-m', 'speed', '-f', package, //
+    ], limit: _slowLimit);
 
     final activity = (await shell([
       'cmd', 'package', 'resolve-activity', '--brief', package, //
@@ -80,12 +131,26 @@ class Device {
     String activity, {
     List<String> extras = const [],
   }) async {
+    try {
+      return await _launch(activity, extras);
+    } on DeviceTimeout catch (e) {
+      // From the beginning: repeating only the start would measure a warm one.
+      stderr.writeln('${e.message} Launching again.');
+      return _launch(activity, extras);
+    }
+  }
+
+  Future<LaunchLog> _launch(String activity, List<String> extras) async {
     final package = activity.split('/').first;
     // Lets the parser skip output of earlier launches.
     final marker = 'shipflow-launch-${_launchId++}-end';
     await shell(['am', 'force-stop', package]);
     await shell(['log', '-t', 'shipflow', marker]);
-    await shell(['am', 'start', '-W', '-n', activity, ...extras]);
+    await shell(
+      ['am', 'start', '-W', '-n', activity, ...extras],
+      retry: false,
+      limit: timeout + answerLimit,
+    );
 
     final deadline = DateTime.now().add(timeout);
     LaunchLog? log;
@@ -121,7 +186,7 @@ class Device {
   /// Asks the phone to keep its processors at one sustainable speed, so that
   /// heat and power saving do not blur measurements. Not all phones can.
   Future<void> fixSpeed() async {
-    final result = await Process.run(adbPath, [..._fixedSpeed, 'true']);
+    final result = await _run([..._fixedSpeed, 'true'], answerLimit);
     final output = '${result.stdout}${result.stderr}'.trim();
     // Old versions and unsupported phones answer with a message.
     _speedIsFixed = result.exitCode == 0 && output.isEmpty;

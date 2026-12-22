@@ -338,8 +338,9 @@ Iterable<Finding> _leaks(MemoryProfile memory, AppSource source) sync* {
     final cause = proven ?? causes.firstOrNull;
     yield Finding(
       'leak',
-      Severity.high,
-      '${g.type} is leaking',
+      // Without a cause in the code it may as well be content still on screen.
+      cause == null ? Severity.medium : Severity.high,
+      cause == null ? '${g.type} may be leaking' : '${g.type} is leaking',
       evidence: [
         '${g.instances} more live instances after ${memory.cycles} visits '
             'and a garbage collection.',
@@ -349,8 +350,9 @@ Iterable<Finding> _leaks(MemoryProfile memory, AppSource source) sync* {
       ].join(' '),
       source: cause?.at ?? source.classNamed(g.type),
       advice: cause == null
-          ? 'Something still references it: remove listeners, cancel timers '
-                'and stream subscriptions, and dispose controllers in dispose().'
+          ? 'Fine if a screen that is still open shows it, such as a list that '
+                'loaded more. Otherwise remove listeners, cancel timers and '
+                'stream subscriptions, and dispose controllers in dispose().'
           : proven != null
           ? cause.fix
           : 'Possible cause: ${cause.fix}',

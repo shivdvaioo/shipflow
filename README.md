@@ -36,10 +36,13 @@ dart pub global activate --source git https://github.com/shivdvaioo/shipflow \
 
 ### With Claude Code
 
-Type these two lines in Claude Code:
+In Claude Code, enter these **one at a time**. Pasted together, they run as one command and fail.
 
 ```
 /plugin marketplace add shivdvaioo/shipflow
+```
+
+```
 /plugin install shipflow@shipflow
 ```
 
