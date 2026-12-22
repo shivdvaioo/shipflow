@@ -100,6 +100,8 @@ String functionName(Object? function) => switch (function) {
   FuncRef(:final name, :final owner) => switch (owner) {
     ClassRef(name: final type?) when type.isNotEmpty && type != '::' =>
       '$type.$name',
+    // Closures count towards the function they are written in.
+    FuncRef() when name == '<anonymous closure>' => functionName(owner),
     FuncRef() => '${functionName(owner)}.$name',
     _ => name ?? '?',
   },

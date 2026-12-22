@@ -46,21 +46,28 @@ class _FlawedScreenState extends State<FlawedScreen>
       title: RotationTransition(turns: _spin, child: const Icon(Icons.sync)),
     ),
     body: ListView(
-      children: [for (var i = 0; i < 8; i++) FlawedPrice(seed: i)],
+      children: [
+        for (var i = 0; i < 8; i++)
+          FlawedPrice(seed: i, indent: 16 * _spin.value),
+      ],
     ),
   );
 }
 
 class FlawedPrice extends StatelessWidget {
-  const FlawedPrice({required this.seed, super.key});
+  const FlawedPrice({required this.seed, required this.indent, super.key});
 
   final int seed;
+  final double indent;
 
   @override
   Widget build(BuildContext context) =>
-      // Flaw: measures every row twice.
+      // Flaw: measures every row twice whenever its size changes.
       IntrinsicHeight(
-        child: ListTile(title: Text('Cheapest: ${cheapestOf(seed)}')),
+        child: ListTile(
+          contentPadding: EdgeInsets.only(left: indent),
+          title: Text('Cheapest: ${cheapestOf(seed)}'),
+        ),
       );
 }
 

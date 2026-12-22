@@ -61,11 +61,13 @@ jobs:
           script: |
             dart pub global run shipflow_cli:shipflow bench --head "$APK" --package "$APP_ID" --rounds 1 --timeout 120 --out out/result.json
             dart pub global run shipflow_cli:shipflow profile --apk "$APK" --package "$APP_ID" --timeout 120 --out out/profile
+            dart pub global run shipflow_cli:shipflow record --device emulator-5554 --seconds 15 --out out/record
       - name: Summary
         working-directory: wonderous
         run: |
           dart pub global run shipflow_cli:shipflow compare out/result.json | tee -a "$GITHUB_STEP_SUMMARY"
           cat out/profile/summary.md >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Recording of the unchanged app"; cat out/record/summary.md; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

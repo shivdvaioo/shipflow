@@ -158,7 +158,8 @@ class FlutterRunTarget extends ProfileTarget {
 
     final process = await Process.start('flutter', [
       'run', '--machine', isDebug ? '--debug' : '--profile', //
-      '-d', deviceId, '-t', target, ...buildArgs,
+      // The default buffer keeps only the last second or two of a busy app.
+      '--endless-trace-buffer', '-d', deviceId, '-t', target, ...buildArgs,
     ]);
     final started = Completer<({String appId, Uri uri})>();
     final log = <String>[];

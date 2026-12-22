@@ -171,6 +171,9 @@ class ProfileCollector {
 
   static const _slice = Duration(seconds: 2);
 
+  /// Slightly below the 32768 events a ring buffer holds.
+  static const _ringCapacity = 30000;
+
   Future<Profile> _collect(String trace) async {
     final http = await _vm.isHttpProfilingAvailable(_isolate);
     if (http) await _vm.httpEnableTimelineLogging(_isolate, true);
@@ -396,6 +399,15 @@ class ProfileCollector {
     if (trackBuilds) await _toggle('profileWidgetBuilds', false);
     await _toggle('profilePlatformChannels', false);
     final timeline = await _vm.getVMTimeline();
+    final recorder = (await _vm.getVMTimelineFlags()).recorderName;
+    if (recorder?.toLowerCase() == 'ring' &&
+        (timeline.traceEvents?.length ?? 0) >= _ringCapacity) {
+      stderr.writeln(
+        'Warning: the trace buffer overflowed, so rebuilds, layers and channel '
+        'messages are incomplete. Start the app with --endless-trace-buffer '
+        'or record for a shorter time.',
+      );
+    }
     final perfetto = await _vm.getPerfettoVMTimeline();
     await _vm.setVMTimelineFlags([]);
     File(path).writeAsBytesSync(base64Decode(perfetto.trace!));
