@@ -1,0 +1,19 @@
+name: shipflow_cli
+description: Benchmark, compare and release tooling behind the ShipFlow pipeline.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  archive: ^4.0.0
+  args: ^2.6.0
+  vm_service: ^15.0.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0
+
+executables:
+  shipflow:

@@ -1,0 +1,40 @@
+default_platform(:ios)
+
+platform :ios do
+  desc "Sign, build and upload to TestFlight"
+  lane :beta do
+    bundle_id = ENV.fetch("IOS_BUNDLE_ID")
+
+    setup_ci # Temporary keychain, removed with the runner.
+    api_key = app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_content: ENV.fetch("ASC_PRIVATE_KEY")
+    )
+    match(
+      type: "appstore",
+      readonly: true,
+      app_identifier: bundle_id,
+      git_url: ENV.fetch("MATCH_GIT_URL"),
+      api_key: api_key
+    )
+    profile = ENV.fetch("sigh_#{bundle_id}_appstore_profile-name")
+    update_code_signing_settings(
+      path: "Runner.xcodeproj",
+      targets: ["Runner"],
+      use_automatic_signing: false,
+      team_id: ENV.fetch("APPLE_TEAM_ID"),
+      code_sign_identity: "Apple Distribution",
+      profile_name: profile
+    )
+
+    # `flutter build ios --config-only` has already set version and target.
+    build_app(
+      workspace: "Runner.xcworkspace",
+      scheme: "Runner",
+      export_method: "app-store",
+      export_options: { provisioningProfiles: { bundle_id => profile } }
+    )
+    upload_to_testflight(api_key: api_key, skip_waiting_for_build_processing: true)
+  end
+end

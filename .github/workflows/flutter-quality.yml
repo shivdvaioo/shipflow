@@ -1,0 +1,344 @@
+# Reusable quality pipeline for any Flutter app. See docs/ADOPTING.md.
+name: Flutter quality
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Folder with the app's pubspec.yaml.
+        type: string
+        default: .
+      application-id:
+        description: Android application id.
+        type: string
+        required: true
+      bench-target:
+        description: Entry point that calls runShipflowBench().
+        type: string
+        default: benchmark/main.dart
+      bench-args:
+        description: Extra `flutter build` arguments for the head build only.
+        type: string
+        default: ""
+      base-ref:
+        description: Commit to compare with. Empty measures without a gate.
+        type: string
+        default: ""
+      flutter-version:
+        type: string
+        default: 3.44.7
+      min-coverage:
+        description: Required line coverage in percent.
+        type: number
+        default: 0
+      threshold:
+        description: Allowed slowdown in percent.
+        type: number
+        default: 12
+      rounds:
+        description: Turns per build; each turn is five cold starts.
+        type: number
+        default: 4
+      integration-tests:
+        type: boolean
+        default: true
+      profile:
+        description: Also run the profiler and attach its report.
+        type: boolean
+        default: true
+      profile-args:
+        description: Extra `shipflow profile` arguments.
+        type: string
+        default: ""
+      comment:
+        description: Post results on the pull request.
+        type: boolean
+        default: true
+      expect-regression:
+        description: Invert the gate. Only for testing the gate itself.
+        type: boolean
+        default: false
+      report-name:
+        description: Artifact name; must be unique within a workflow run.
+        type: string
+        default: shipflow-report
+      shipflow-ref:
+        description: ShipFlow version to install when used from another repository.
+        type: string
+        default: main
+
+permissions:
+  contents: read
+
+env:
+  # ShipFlow's own CI uses the checkout, so a pull request is tested with the
+  # version of the tool it changes.
+  INSTALL_SHIPFLOW: >-
+    ${{ github.repository == 'shivdvaioo/shipflow'
+    && format('dart pub global activate --source path {0}/packages/shipflow_cli', github.workspace)
+    || format('dart pub global activate --source git https://github.com/shivdvaioo/shipflow --git-path packages/shipflow_cli --git-ref {0}', inputs.shipflow-ref) }}
+
+jobs:
+  test:
+    name: Analyze and test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - run: flutter pub get
+      - run: dart format --output=none --set-exit-if-changed .
+      - run: flutter analyze
+      - run: flutter test --coverage
+      - name: Check coverage
+        env:
+          MIN: ${{ inputs.min-coverage }}
+        run: |
+          $INSTALL_SHIPFLOW
+          dart pub global run shipflow_cli:shipflow coverage --min "$MIN" coverage/lcov.info
+
+  integration:
+    name: Integration tests
+    if: inputs.integration-tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      # Build first, so the emulator does not compete with Gradle.
+      - run: flutter build apk --debug --target-platform android-x64
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          working-directory: ${{ inputs.working-directory }}
+          script: flutter test integration_test
+
+  build:
+    name: Build ${{ matrix.variant }}
+    strategy:
+      matrix:
+        variant: [head, base]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    timeout-minutes: 20
+    steps:
+      - name: Skip without a base
+        id: plan
+        working-directory: /
+        env:
+          SKIP: ${{ matrix.variant == 'base' && inputs.base-ref == '' }}
+        run: echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.plan.outputs.skip == 'false'
+        with:
+          ref: ${{ matrix.variant == 'base' && inputs.base-ref || '' }}
+          persist-credentials: false
+      - name: Look for the benchmark
+        id: bench
+        if: steps.plan.outputs.skip == 'false'
+        working-directory: /
+        env:
+          TARGET: ${{ github.workspace }}/${{ inputs.working-directory }}/${{ inputs.bench-target }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          if [[ -f "$TARGET" ]]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          elif [[ "$VARIANT" == base ]]; then
+            echo "::notice::The base has no benchmark yet, so this run is not gated."
+          else
+            echo "::error::$TARGET does not exist"
+            exit 1
+          fi
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.bench.outputs.found == 'true'
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        if: steps.bench.outputs.found == 'true'
+        with:
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - name: Build profile APK
+        if: steps.bench.outputs.found == 'true'
+        env:
+          TARGET: ${{ inputs.bench-target }}
+          ARGS: ${{ matrix.variant == 'head' && inputs.bench-args || '' }}
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          # ARGS holds several arguments, so splitting it is intended.
+          # shellcheck disable=SC2086
+          flutter build apk --profile --target-platform android-x64 -t "$TARGET" $ARGS
+          cp build/app/outputs/flutter-apk/app-profile.apk "$RUNNER_TEMP/$VARIANT.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.bench.outputs.found == 'true'
+        with:
+          name: ${{ inputs.report-name }}-apk-${{ matrix.variant }}
+          path: ${{ runner.temp }}/${{ matrix.variant }}.apk
+          retention-days: 3
+
+  perf:
+    name: Performance gate
+    needs: build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ inputs.working-directory }}
+    timeout-minutes: 30
+    env:
+      OUT: ${{ github.workspace }}/shipflow-out
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: ${{ inputs.flutter-version }}
+          cache: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.report-name }}-apk-*
+          path: ${{ runner.temp }}/apk
+          merge-multiple: true
+      - name: Install ShipFlow
+        run: |
+          $INSTALL_SHIPFLOW
+          mkdir -p "$OUT"
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # The emulator action runs every script line in its own shell, hence a file.
+      - name: Write device script
+        run: |
+          cat > "$RUNNER_TEMP/device.sh" <<'EOF'
+          set -euo pipefail
+          shipflow() { dart pub global run shipflow_cli:shipflow "$@"; }
+          apk="$RUNNER_TEMP/apk"
+          base=()
+          if [[ -f "$apk/base.apk" ]]; then base=(--base "$apk/base.apk"); fi
+          shipflow bench --head "$apk/head.apk" "${base[@]}" \
+            --package "$APP_ID" --rounds "$ROUNDS" --out "$OUT/result.json"
+          if [[ "$PROFILE" == true ]]; then
+            # PROFILE_ARGS holds several arguments, so splitting it is intended.
+            shipflow profile --apk "$apk/head.apk" --package "$APP_ID" \
+              --out "$OUT/profile" $PROFILE_ARGS
+          fi
+          EOF
+      - name: Benchmark and profile
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          APP_ID: ${{ inputs.application-id }}
+          ROUNDS: ${{ inputs.rounds }}
+          PROFILE: ${{ inputs.profile }}
+          PROFILE_ARGS: ${{ inputs.profile-args }}
+        with:
+          api-level: 34
+          arch: x86_64
+          disable-animations: false
+          working-directory: ${{ inputs.working-directory }}
+          script: bash "$RUNNER_TEMP/device.sh"
+      - name: Gate
+        env:
+          THRESHOLD: ${{ inputs.threshold }}
+          EXPECT_REGRESSION: ${{ inputs.expect-regression }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          status=0
+          dart pub global run shipflow_cli:shipflow compare --threshold "$THRESHOLD" \
+            --markdown "$OUT/gate.md" "$OUT/result.json" || status=$?
+          {
+            echo '<!-- shipflow -->'
+            cat "$OUT/gate.md"
+            if [[ -f "$OUT/profile/summary.md" ]]; then
+              echo
+              cat "$OUT/profile/summary.md"
+              echo "[Download the full report]($RUN_URL#artifacts): flame graphs, frames, rebuilds, memory and app size."
+            fi
+          } > "$OUT/comment.md"
+          cat "$OUT/comment.md" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$EXPECT_REGRESSION" == true ]]; then
+            if [[ "$status" != 1 ]]; then
+              echo "::error::The gate missed a planted regression"
+              exit 1
+            fi
+            echo "The gate caught the planted regression."
+            exit 0
+          fi
+          exit "$status"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ inputs.report-name }}
+          path: shipflow-out
+
+  comment:
+    name: Comment
+    needs: perf
+    # Pull requests from forks get a read-only token; they still have the
+    # job summary.
+    if: >-
+      !cancelled() && inputs.comment && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.report-name }}
+          path: ${{ runner.temp }}/out
+      - name: Create or update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          body="$RUNNER_TEMP/out/comment.md"
+          if [[ ! -f "$body" ]]; then
+            echo "No results to post."
+            exit 0
+          fi
+          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+            --jq '.[] | select(.user.type == "Bot" and (.body | startswith("<!-- shipflow -->"))) | .id' | head -n 1)
+          if [[ -n "$id" ]]; then
+            gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$body" --silent
+          else
+            gh api "repos/$REPO/issues/$PR/comments" -F body=@"$body" --silent
+          fi

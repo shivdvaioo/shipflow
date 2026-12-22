@@ -1,0 +1,52 @@
+# Proves that ShipFlow itself works: the gate must stay green for identical
+# builds, turn red for a 300 ms slower start, and the profiler must find the
+# flaws planted in app/lib/src/flaws.dart.
+name: Self-test
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"
+
+# The called workflow has a comment job that declares this permission. It is
+# skipped outside pull requests, but GitHub checks the declaration up front.
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  same:
+    name: Same build
+    uses: ./.github/workflows/flutter-quality.yml
+    with:
+      working-directory: app
+      application-id: io.github.shivdvaioo.shipflow_demo
+      base-ref: ${{ github.sha }}
+      integration-tests: false
+      profile: false
+      report-name: same
+
+  slower:
+    name: 300 ms slower
+    uses: ./.github/workflows/flutter-quality.yml
+    with:
+      working-directory: app
+      application-id: io.github.shivdvaioo.shipflow_demo
+      base-ref: ${{ github.sha }}
+      bench-args: --dart-define=SHIPFLOW_STARTUP_DELAY_MS=300
+      expect-regression: true
+      integration-tests: false
+      profile: false
+      report-name: slower
+
+  flaws:
+    name: Planted flaws
+    uses: ./.github/workflows/flutter-quality.yml
+    with:
+      working-directory: app
+      application-id: io.github.shivdvaioo.shipflow_demo
+      bench-args: --dart-define=SHIPFLOW_FLAWS=true
+      profile-args: --expect cpu,rebuild,leak
+      rounds: 1
+      integration-tests: false
+      report-name: flaws
