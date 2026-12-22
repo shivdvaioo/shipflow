@@ -4,4 +4,4 @@
 .dart_tool/
 build/
 coverage/
-profile/
+/app/profile/

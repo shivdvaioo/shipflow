@@ -1,0 +1,217 @@
+import 'dart:math';
+
+import 'model.dart';
+
+enum Severity { high, medium, low }
+
+/// One thing worth fixing, with the evidence and a way to fix it.
+class Finding {
+  const Finding(
+    this.kind,
+    this.severity,
+    this.title, {
+    required this.evidence,
+    required this.advice,
+    this.screen,
+  });
+
+  /// Stable id: jank, cpu, rebuild, leak, asset, slow_request, ...
+  final String kind;
+  final Severity severity;
+  final String title;
+  final String evidence;
+  final String advice;
+  final String? screen;
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'severity': severity.name,
+    'title': title,
+    'evidence': evidence,
+    'advice': advice,
+    'screen': screen,
+  };
+}
+
+/// Rule-based review of a profile, most severe first.
+List<Finding> findProblems(Profile profile) => [
+  for (final screen in profile.screens) ...[
+    ..._jank(screen, profile),
+    ..._cpu(screen),
+    ..._rebuilds(screen),
+  ],
+  ..._leaks(profile.memory),
+  ..._size(profile.size),
+  ..._network(profile.requests),
+]..sort((a, b) => a.severity.index.compareTo(b.severity.index));
+
+Iterable<Finding> _jank(ScreenProfile screen, Profile profile) sync* {
+  final frames = screen.frames;
+  if (frames.length < 5) return;
+  final budget = profile.frameBudgetMs;
+
+  Finding? check(
+    String kind,
+    String thread,
+    Iterable<double> times,
+    String advice,
+  ) {
+    final slow = times.where((ms) => ms > budget).length;
+    final share = slow / frames.length;
+    if (slow < 2 || share < 0.05) return null;
+    return Finding(
+      kind,
+      share > 0.2 ? Severity.high : Severity.medium,
+      '$thread misses the frame budget on ${screen.name}',
+      screen: screen.name,
+      evidence:
+          '$slow of ${frames.length} frames over ${_ms(budget)}, '
+          'worst ${_ms(times.reduce(max))}.',
+      advice: advice,
+    );
+  }
+
+  final build = check(
+    'jank',
+    'Build and layout',
+    frames.map((f) => f.buildMs),
+    'Open the flame graph for this screen: move heavy work out of build(), '
+        'split large widgets, and use lazy lists (ListView.builder).',
+  );
+  if (build != null) yield build;
+
+  // Emulators rasterize in software, so their raster times say little.
+  if (profile.isEmulator) return;
+  final raster = check(
+    'raster_jank',
+    'Rasterization',
+    frames.map((f) => f.rasterMs),
+    'Look for saveLayer triggers (Opacity, ShaderMask, clips with antialiasing), '
+        'large blurs and images decoded far above their display size.',
+  );
+  if (raster != null) yield raster;
+}
+
+Iterable<Finding> _cpu(ScreenProfile screen) sync* {
+  final total = screen.cpu.totalMs;
+  for (final f in screen.cpu.app.take(3)) {
+    if (f.ms < 8 || f.ms / total < 0.1) continue;
+    yield Finding(
+      'cpu',
+      f.ms >= 50 ? Severity.high : Severity.medium,
+      '${f.name} is expensive on ${screen.name}',
+      screen: screen.name,
+      evidence:
+          '${_ms(f.ms)} per visit, '
+          '${(f.ms / total * 100).toStringAsFixed(0)}% of the CPU time (${f.url}).',
+      advice: screen.name == 'startup'
+          ? 'Defer it until after the first frame, or do it only when needed.'
+          : 'Cache the result or compute it once outside build(). Move pure '
+                'computation above a few milliseconds to Isolate.run().',
+    );
+  }
+}
+
+Iterable<Finding> _rebuilds(ScreenProfile screen) sync* {
+  if (screen.tracedFrames < 10) return;
+  for (final r in screen.rebuilds.where((r) => r.isApp)) {
+    final share = r.frames / screen.tracedFrames;
+    if (share < 0.5 || r.builds < 20) continue;
+    yield Finding(
+      'rebuild',
+      Severity.medium,
+      '${r.widget} rebuilds in most frames on ${screen.name}',
+      screen: screen.name,
+      evidence:
+          '${r.builds} builds, in ${r.frames} of ${screen.tracedFrames} frames.',
+      advice:
+          'Listen lower in the tree (ListenableBuilder around the part that '
+          'changes), pass static subtrees as `child`, and make them const.',
+    );
+  }
+}
+
+Iterable<Finding> _leaks(MemoryProfile memory) sync* {
+  // One per visit is the signature of a leak; caches grow once and stop.
+  for (final g in memory.growth.where((g) => g.isApp)) {
+    if (g.instances < memory.cycles) continue;
+    yield Finding(
+      'leak',
+      Severity.high,
+      '${g.type} is leaking',
+      evidence:
+          '${g.instances} more live instances after ${memory.cycles} visits '
+          'and a garbage collection.',
+      advice:
+          'Something still references it: remove listeners, cancel timers and '
+          'stream subscriptions, and dispose controllers in dispose().',
+    );
+  }
+}
+
+Iterable<Finding> _size(List<SizeEntry> size) sync* {
+  for (final e in size) {
+    if (e.group != 'Assets' || e.bytes < 300 * 1024) continue;
+    yield Finding(
+      'asset',
+      e.bytes > 1024 * 1024 ? Severity.medium : Severity.low,
+      'Large asset ${e.path.split('/').last}',
+      evidence:
+          '${(e.bytes / 1024).toStringAsFixed(0)} KB in the APK (${e.path}).',
+      advice:
+          'Convert images to WebP at the size they are shown, subset fonts, '
+          'or download it on demand.',
+    );
+  }
+}
+
+Iterable<Finding> _network(List<HttpCall> requests) sync* {
+  final byUrl = <String, List<HttpCall>>{};
+  for (final r in requests) {
+    byUrl.putIfAbsent('${r.method} ${r.url}', () => []).add(r);
+  }
+  for (final MapEntry(key: call, value: calls) in byUrl.entries) {
+    final slowest = calls.map((c) => c.ms).reduce(max);
+    if (slowest >= 1000) {
+      yield Finding(
+        'slow_request',
+        Severity.medium,
+        'Slow request $call',
+        evidence: 'Up to ${_ms(slowest)}.',
+        advice:
+            'Cache the response, shrink the payload or show stale data first.',
+      );
+    }
+    final failed = calls.where((c) => (c.status ?? 0) >= 400).length;
+    if (failed > 0) {
+      yield Finding(
+        'failed_request',
+        Severity.medium,
+        'Failing request $call',
+        evidence: '$failed of ${calls.length} calls returned an error status.',
+        advice: 'Fix the call, or stop making it.',
+      );
+    }
+  }
+}
+
+String _ms(double v) => '${v.toStringAsFixed(1)} ms';
+
+/// Short version for a pull request comment.
+String findingsMarkdown(List<Finding> findings) {
+  if (findings.isEmpty) return '### 🔍 Profiler found nothing to fix\n';
+  const icons = {
+    Severity.high: '🔴',
+    Severity.medium: '🟠',
+    Severity.low: '🟡',
+  };
+  return [
+    '### 🔍 Profiler: ${findings.length} thing${findings.length == 1 ? '' : 's'} to look at',
+    '',
+    for (final f in findings.take(10))
+      '- ${icons[f.severity]} **${f.title}** · ${f.evidence}  \n  _${f.advice}_',
+    if (findings.length > 10)
+      '- … and ${findings.length - 10} more in the report',
+    '',
+  ].join('\n');
+}
