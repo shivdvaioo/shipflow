@@ -312,11 +312,18 @@ void main() {
                 ..closureFunction = FuncRef(
                   id: 'f',
                   name: '_onCart',
-                  owner: ClassRef(id: 'c', name: '_CartState'),
+                  owner: FuncRef(
+                    id: 'm',
+                    name: '_onCart',
+                    owner: ClassRef(id: 'c', name: '_CartState'),
+                  ),
                 ),
             ),
             RetainingObject(value: instance('_List', kind: 'List')),
-            RetainingObject(value: instance('Cart'), parentField: '_listeners'),
+            RetainingObject(
+              value: instance('Cart'),
+              parentField: '_listeners@25329750',
+            ),
           ],
         ),
       );

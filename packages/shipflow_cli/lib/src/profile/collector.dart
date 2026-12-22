@@ -46,6 +46,7 @@ class ProfileCollector {
     this.visits = 3,
     this.leakCycles = 5,
     this.timeout = const Duration(seconds: 60),
+    this.slowdown,
   });
 
   final ProfileTarget target;
@@ -57,6 +58,9 @@ class ProfileCollector {
   final Set<String> appPackages;
   final int visits;
   final int leakCycles;
+
+  /// See [Profile.slowdown].
+  final double? slowdown;
 
   late VmService _vm;
   late String _isolate;
@@ -135,6 +139,7 @@ class ProfileCollector {
         device: target.device,
         isEmulator: target.isEmulator,
         hasRealTimings: target.hasRealTimings,
+        slowdown: slowdown,
         frameBudgetMs: 1000 / refresh,
         memory: memory,
         size: target.size(),
@@ -208,6 +213,12 @@ class ProfileCollector {
       device: target.device,
       isEmulator: target.isEmulator,
       hasRealTimings: target.hasRealTimings,
+      slowdown: slowdown,
+      startup: startupPhases(
+        marks: first.json['startup'] as Map<String, dynamic>?,
+        engineStart: engineStart,
+        platformMs: target.startupMs,
+      ),
       frameBudgetMs: 1000 / first.refreshRate,
       memory: memory,
       size: target.size(),

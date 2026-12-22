@@ -96,6 +96,31 @@ String packageUrl(
   return url.split('/').last;
 }
 
+/// Splits the time to the first frame. [engineStart] and the marks from the app
+/// share the timeline clock. [platformMs] is the whole start as the operating
+/// system saw it, if it measures that.
+List<StartupPhase> startupPhases({
+  required Map<String, dynamic>? marks,
+  required int? engineStart,
+  required double? platformMs,
+}) {
+  if (marks == null || engineStart == null) return const [];
+  final main = marks['main'] as int;
+  final build = marks['build'] as int, shown = marks['shown'] as int;
+  if (engineStart > main || main > build || build > shown) return const [];
+  final flutterMs = (shown - engineStart) / 1000;
+  return [
+    if (platformMs != null && platformMs > flutterMs)
+      (name: systemPhase, ms: platformMs - flutterMs),
+    (name: 'Flutter engine', ms: (main - engineStart) / 1000),
+    (name: mainPhase, ms: (build - main) / 1000),
+    (name: 'First screen', ms: (shown - build) / 1000),
+  ];
+}
+
+const systemPhase = 'System and native code';
+const mainPhase = 'Your main()';
+
 /// Condenses a path from a leaked object to a garbage collection root to the
 /// holders a developer can recognize, nearest last.
 Holder describeHolder(RetainingPath path) {
@@ -104,7 +129,8 @@ Holder describeHolder(RetainingPath path) {
   String? callback;
   for (final element in (path.elements ?? <RetainingObject>[]).skip(1)) {
     final field = element.parentField is String
-        ? '.${element.parentField}'
+        // The VM appends a library key to private names: `_listeners@123`.
+        ? '.${'${element.parentField}'.split('@').first}'
         : '';
     switch (element.value) {
       case InstanceRef(:final closureFunction?):
@@ -123,7 +149,7 @@ Holder describeHolder(RetainingPath path) {
     }
   }
   return Holder(
-    path: steps.take(4).toList().reversed.join(' → '),
+    path: steps.take(3).toList().reversed.join(' → '),
     callback: callback,
     types: types,
   );
@@ -136,6 +162,8 @@ String functionName(Object? function) => switch (function) {
       '$type.$name',
     // Closures count towards the function they are written in.
     FuncRef() when name == '<anonymous closure>' => functionName(owner),
+    // A method passed as a callback is owned by the method itself.
+    FuncRef(name: final outer) when outer == name => functionName(owner),
     FuncRef() => '${functionName(owner)}.$name',
     _ => name ?? '?',
   },

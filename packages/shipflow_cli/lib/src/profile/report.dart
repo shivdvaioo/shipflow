@@ -49,6 +49,7 @@ summary{cursor:pointer;color:var(--muted);margin-top:8px}
 </style>
 <main>
 <h1>ShipFlow profile</h1><p class="muted" id="meta"></p>
+<div id="lowend"></div>
 <h2>What to fix</h2><div class="card" id="findings"></div>
 <h2>Screens</h2><div class="tabs" id="tabs"></div><div id="screen"></div>
 <h2>Memory</h2><div id="memory"></div>
@@ -68,6 +69,8 @@ const name=(n,mine,sub)=>`<td class="name"><span class="${mine?'mine':''}">${esc
 
 $('meta').textContent=`${D.device} · ${D.frameBudgetMs.toFixed(1)} ms frame budget`+(!D.hasRealTimings?' · simulator: only debug builds run here, so times are left out':D.isEmulator?' · emulator: compare runs with each other, and check raster times on a real device':'');
 $('findings').innerHTML=D.findings.map(f=>`<div class="finding"><span class="sev" style="--c:var(--${f.severity})">${f.severity}</span><div><h3>${esc(f.title)}</h3><p>${esc(f.evidence)}</p>${f.source?`<p><code>${esc(f.source.file)}:${f.source.line}</code> <code>${esc(f.source.code)}</code></p>`:''}<p class="muted">${esc(f.advice)}</p></div></div>`).join('')||'<p>Nothing stood out.</p>';
+
+if(D.lowEnd)$('lowend').innerHTML=`<h2>On a phone ${D.lowEnd.slowdown}× slower</h2><div class="card"><p class="muted">An estimate from this run. A real phone also has less memory and slower storage.</p>${table(['Screen','Late frames now','Late then','Hitches now','Hitches then'],D.lowEnd.screens.map(s=>[name(s.name,0,s.slowest&&`slowest: ${s.slowest}, ${ms(s.slowestMs)} per visit`),`${s.lateNow} of ${s.frames}`,s.lateThen,s.hitchNow.toFixed(1)+' ms/s',s.hitchThen.toFixed(1)+' ms/s']),'No frames were drawn.')}</div>`;
 
 const tip=$('tip');
 document.addEventListener('pointermove',e=>{const t=e.target.closest?.('[data-tip]');tip.style.display=t?'block':'none';if(!t)return;tip.textContent=t.dataset.tip;
@@ -96,7 +99,8 @@ return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Build a
 
 function show(i){const s=D.screens[i];[...$('tabs').children].forEach((b,j)=>b.setAttribute('aria-pressed',i===j));
 const over=s.frames.filter(f=>Math.max(f.build,f.raster)>D.frameBudgetMs).length;
-$('screen').innerHTML=`<div class="tiles">${D.hasRealTimings&&s.firstFrameMs!=null?tile('Time to first frame',ms(s.firstFrameMs)):''}${D.hasRealTimings?tile('CPU time',ms(s.cpu.totalMs),'per visit'):''}${D.hasRealTimings&&s.frames.length?tile('Frames over budget',Math.round(over/s.frames.length*100)+'%',`${over} of ${s.frames.length}`)+tile('Slowest 10% of builds',ms(pct(s.frames.map(f=>f.build),.9)),'or more')+tile('Garbage collection',ms(s.gcMs)):''}</div>
+$('screen').innerHTML=`<div class="tiles">${D.hasRealTimings&&s.firstFrameMs!=null?tile('Time to first frame',ms(s.firstFrameMs)):''}${D.hasRealTimings?tile('CPU time',ms(s.cpu.totalMs),'per visit'):''}${D.hasRealTimings&&s.frames.length?tile('Frames over budget',Math.round(over/s.frames.length*100)+'%',`${over} of ${s.frames.length}`)+tile('Slowest 10% of builds',ms(pct(s.frames.map(f=>f.build),.9)),'or more')+tile('Hitches',s.hitch.toFixed(1)+' ms/s',s.hitch<5?'good, below 5':s.hitch<10?'noticeable, 5 to 10':'poor, above 10')+tile('Garbage collection',ms(s.gcMs)):''}</div>
+${D.hasRealTimings&&s.name==='startup'&&D.startup.length?`<div class="card"><h3>Where the start goes</h3>${table(['Phase','Time','Share'],D.startup.map(p=>[name(p.name,p.name==='Your main()'),ms(p.ms),Math.round(p.ms/D.startup.reduce((a,b)=>a+b.ms,0)*100)+'%']),'')}</div>`:''}
 ${D.hasRealTimings&&s.frames.length?`<div class="card"><h3>Frames</h3><div class="legend"><span><i style="background:var(--s1)"></i>Build and layout</span><span><i style="background:var(--s2)"></i>Raster</span><span><i style="height:0;width:18px;border-top:2px dashed var(--muted);border-radius:0;vertical-align:4px"></i>Budget for each of the two, ${D.frameBudgetMs.toFixed(1)} ms</span></div>${frames(s)}${table(['Thread','Median','90%','99%','Worst'],[['Build and layout','build'],['Raster','raster']].map(([n,k])=>[`<td>${n}</td>`,...[.5,.9,.99,1].map(p=>ms(pct(s.frames.map(f=>f[k]),p)))]),'')}<details><summary>Every frame</summary>${table(['Frame','Build','Raster'],s.frames.map((f,i)=>[`<td>${i+1}</td>`,ms(f.build),ms(f.raster)]),'')}</details></div>`:''}
 <div class="card"><div class="head"><div><h3>Flame graph</h3><p class="muted">${D.hasRealTimings?'':'From a debug build: use it to see what runs, not how long. '}Wider means more CPU time. Click a function to zoom in.</p></div><div class="tabs" style="margin:0"><button id="mine">Only my code</button><button id="all">Everything</button></div></div><div class="legend"><span><i style="background:var(--s1)"></i>Your code</span><span><i style="background:var(--other)"></i>Flutter, Dart and packages</span></div><div id="flame"></div></div>
 <div class="card"><h3>Your code that costs the most</h3><p class="muted">Includes the framework work each function causes directly.</p>${table(['Function','Per visit','Share'],s.cpu.app.slice(0,15).map(f=>[name(f.name,0,f.url),ms(f.ms),(f.ms/s.cpu.totalMs*100).toFixed(1)+'%']),'No samples in your code.')}</div>

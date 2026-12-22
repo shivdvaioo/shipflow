@@ -92,7 +92,8 @@ class Device {
       final log = LaunchLog.parse(
         await adb([
           'logcat', '-d', '-v', 'brief', //
-          'shipflow:I', 'flutter:I', 'ActivityTaskManager:I', '*:S',
+          'shipflow:I', 'flutter:I', 'ActivityTaskManager:I',
+          'ActivityManager:I', '*:S', // Its name up to Android 9.
         ]),
         marker: marker,
         package: package,
@@ -105,6 +106,33 @@ class Device {
       'no complete result within ${timeout.inSeconds}s. '
       'Is the APK a profile build of a shipflow_bench target?',
     );
+  }
+
+  static const _fixedSpeed = [
+    'shell', 'cmd', 'power', 'set-fixed-performance-mode-enabled', //
+  ];
+  bool _speedIsFixed = false;
+
+  /// Asks the phone to keep its processors at one sustainable speed, so that
+  /// heat and power saving do not blur measurements. Not all phones can.
+  Future<void> fixSpeed() async {
+    final result = await Process.run(adbPath, [..._fixedSpeed, 'true']);
+    final output = '${result.stdout}${result.stderr}'.trim();
+    // Old versions and unsupported phones answer with a message.
+    _speedIsFixed = result.exitCode == 0 && output.isEmpty;
+    if (!_speedIsFixed) {
+      stderr.writeln(
+        'This device cannot fix its speed; measuring without it.'
+        '${output.isEmpty ? '' : ' (${output.split('\n').first})'}',
+      );
+    }
+  }
+
+  /// Undoes [fixSpeed]. Synchronous, so that it also works on Ctrl+C.
+  void releaseSpeed() {
+    if (!_speedIsFixed) return;
+    _speedIsFixed = false;
+    Process.runSync(adbPath, [..._fixedSpeed, 'false']);
   }
 
   Future<String> describe() async {

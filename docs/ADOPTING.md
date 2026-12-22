@@ -123,7 +123,7 @@ not receive secrets, so it has to cope with an empty value if you accept them.
 
 By default the profiler only informs. `--fail-on` turns kinds of findings into
 errors, and `--ignore` hides ones you have accepted. The kinds are `jank`,
-`raster_jank`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
+`raster_jank`, `startup`, `low_end`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
 `oversized_image`, `channel`, `asset`, `slow_request` and `failed_request`.
 
 `ios: true` adds a run on an iOS simulator with the integration tests, leaks
@@ -144,6 +144,29 @@ your Xcode signing has to work for `flutter run --profile`.
 CI passes a prebuilt APK instead (`--apk`, `--package`). That reinstalls the
 app, so on a physical device that already has it, ShipFlow stops and asks for
 `--replace-app` rather than deleting its data.
+
+### Slow phones
+
+Most problems of cheap phones are invisible on a fast one. Add `--low-end` to
+`profile` or `record`:
+
+```sh
+shipflow record --device <id> --low-end                # 4 times slower
+shipflow record --device <id> --low-end --slowdown 2.5
+```
+
+The report then estimates how many frames each screen would miss on a phone that
+much slower than yours, and which function to start with. It scales CPU and
+drawing time only, so it is a hint where to look. For real numbers connect a
+cheap phone.
+
+In CI, `low-end: true` profiles on an emulator with Android 9 and 2 GB of memory.
+It covers the OpenGL renderer that Flutter uses on phones without Vulkan, and
+leaks and crashes under little memory, but not the speed of a real cheap phone.
+
+On Android phones that support it, `--fixed-speed` keeps the processors at one
+speed during `bench`, `compare-branches` and `profile --apk`, which makes results
+steadier.
 
 ### Fixing a leak
 

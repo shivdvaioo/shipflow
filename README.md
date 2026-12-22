@@ -30,11 +30,13 @@ covers flavors, secrets, code generation and monorepos.
 
 | Area | Measured |
 |---|---|
-| Frames | Build and raster times with percentiles, dropped frames, 60 to 120 Hz |
+| Frames | Build and raster times with percentiles, dropped frames, hitch ratio, 60 to 120 Hz |
 | CPU | Flame graph and hottest functions, charged to the function of yours that caused them |
 | Widgets | Rebuilds per widget and frame, intrinsic layout passes, offscreen layers |
 | Memory | Leaks, allocations, garbage collection, images decoded larger than shown |
-| Startup and screens | Time to first frame, and to real content |
+| Startup | Time to first frame, split into system, Flutter engine, your `main()` and first screen |
+| Screens | Time to first frame, and to real content |
+| Slow phones | Estimate of what would stutter on a phone several times slower |
 | Traffic | HTTP requests, platform channel messages |
 | Size | App size by Dart code, engine, assets and native code |
 
@@ -46,8 +48,11 @@ in the sample app that was [built badly on purpose](app/lib/src/flaws.dart):
 > _Cache the result or compute it once outside build(). Move pure computation
 > above a few milliseconds to Isolate.run()._
 >
-> 🔴 **FlawedScreen is leaking** · 5 more live instances after 5 visits and a
-> garbage collection.
+> 🔴 **_FlawedScreenState is leaking** · 5 more live instances after 5 visits and a
+> garbage collection. Kept alive by ShopApp.cart → Cart._listeners →
+> _FlawedScreenState._onCartChanged(). It also keeps FlawedScreen.
+> `lib/src/flaws.dart:28` `widget.cart.addListener(_onCartChanged);`
+> _Add `widget.cart.removeListener(_onCartChanged);` to dispose()._
 >
 > 🟠 **FlawedPrice rebuilds in most frames on flawed** · 1192 builds, in 149 of
 > 154 frames.

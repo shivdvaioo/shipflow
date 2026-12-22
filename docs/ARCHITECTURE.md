@@ -101,6 +101,15 @@ are assigned to screens. Each CPU sample is charged to the innermost function
 from your own packages, so a slow `List.sort` shows up under the function that
 called it.
 
+The start is split with marks on the same clock: when the engine starts, when
+`main()` starts, and the first frame's build and raster times. What Android
+measured beyond that is the system and native code. iOS does not report that
+part to us.
+
+The **hitch ratio** is Apple's measure for smoothness, milliseconds of delay per
+second. We derive it from frame durations: a frame that needs more than its
+budget skips one or more refreshes.
+
 `shipflow record` makes one pass over whatever you do in the app, without the
 helper. Frames come from the events Flutter posts in every profile build. It
 cannot tell screens apart and does not look for leaks, because nothing is

@@ -44,7 +44,13 @@ class McpServer {
           'Takes several minutes.',
       'inputSchema': {
         'type': 'object',
-        'properties': {'device': _device},
+        'properties': {
+          'device': _device,
+          'low_end': {
+            'type': 'boolean',
+            'description': 'Also estimate what would stutter on a slow phone.',
+          },
+        },
         'required': ['device'],
       },
     },
@@ -182,7 +188,10 @@ class McpServer {
     final build = buildArgs.isEmpty ? const <String>[] : ['--', ...buildArgs];
     switch (tool) {
       case 'profile_app':
-        return ['profile', '--device=${text('device')}', ...build];
+        return [
+          'profile', '--device=${text('device')}', //
+          if (input['low_end'] == true) '--low-end', ...build,
+        ];
       case 'record_app':
         final seconds = input['seconds'];
         if (seconds is! int || seconds < 5 || seconds > 300) {

@@ -61,7 +61,49 @@ void _addDeviceOptions(ArgParser parser) => parser
     'replace-app',
     negatable: false,
     help: 'Allow removing the installed app and its data from a real device.',
+  )
+  ..addFlag(
+    'fixed-speed',
+    negatable: false,
+    help:
+        'Keep the processors of an Android phone at one speed while measuring, '
+        'if it can.\nTurned off again at the end; a restart also resets it.',
   );
+
+/// Runs [body] with the speed fixed if asked for, and always releases it.
+Future<T> _withSpeed<T>(
+  ArgResults options,
+  Device device,
+  Future<T> Function() body,
+) async {
+  if (!options.flag('fixed-speed')) return body();
+  final interrupt = ProcessSignal.sigint.watch().listen((_) {
+    device.releaseSpeed();
+    exit(130);
+  });
+  try {
+    await device.fixSpeed();
+    return await body();
+  } finally {
+    device.releaseSpeed();
+    await interrupt.cancel();
+  }
+}
+
+void _addLowEndOptions(ArgParser parser) => parser
+  ..addFlag(
+    'low-end',
+    negatable: false,
+    help: 'Also estimate what would stutter on a slower phone.',
+  )
+  ..addOption(
+    'slowdown',
+    defaultsTo: '4',
+    help: 'How much slower that phone is than the connected device.',
+  );
+
+double? _slowdown(ArgResults options) =>
+    options.flag('low-end') ? double.parse(options.option('slowdown')!) : null;
 
 Device _device(ArgResults options) => Device(
   timeout: Duration(seconds: int.parse(options.option('timeout')!)),
@@ -88,12 +130,21 @@ class BenchCommand extends Command<int> {
   @override
   Future<int> run() async {
     final options = argResults!;
-    final result = await BenchRunner(
-      _device(options),
+    final device = _device(options);
+    final runner = BenchRunner(
+      device,
       package: options.option('package')!,
       rounds: int.parse(options.option('rounds')!),
       launches: int.parse(options.option('launches')!),
-    ).run(headApk: options.option('head')!, baseApk: options.option('base'));
+    );
+    final result = await _withSpeed(
+      options,
+      device,
+      () => runner.run(
+        headApk: options.option('head')!,
+        baseApk: options.option('base'),
+      ),
+    );
     result.write(options.option('out')!);
     return 0;
   }
@@ -215,6 +266,7 @@ class CompareBranchesCommand extends Command<int> {
       buildArgs: buildArgs,
     );
     final interrupt = ProcessSignal.sigint.watch().listen((_) {
+      device.releaseSpeed();
       builder.cleanUp();
       exit(130);
     });
@@ -229,6 +281,7 @@ class CompareBranchesCommand extends Command<int> {
       stdout.writeln('Building $headName (${headCommit.substring(0, 8)})');
       final headApk = await builder.build(headCommit, 'head');
 
+      if (options.flag('fixed-speed')) await device.fixSpeed();
       final result = await BenchRunner(
         device,
         package: package,
@@ -241,6 +294,7 @@ class CompareBranchesCommand extends Command<int> {
       return report.failed ? 1 : 0;
     } finally {
       await interrupt.cancel();
+      device.releaseSpeed();
       builder.cleanUp();
     }
   }
@@ -332,6 +386,7 @@ class McpCommand extends Command<int> {
 class ProfileCommand extends Command<int> {
   ProfileCommand() {
     _addDeviceOptions(argParser);
+    _addLowEndOptions(argParser);
     argParser
       ..addSeparator('Either a prebuilt Android app:')
       ..addOption('apk', help: 'Profile APK to inspect.')
@@ -377,15 +432,25 @@ class ProfileCommand extends Command<int> {
   @override
   Future<int> run() async {
     final options = argResults!;
+    // `flutter run` has its own device handling, so only adb can do this.
+    if (options.option('device') != null && options.flag('fixed-speed')) {
+      usageException('--fixed-speed needs --apk.');
+    }
+    final device = _device(options);
+    return _withSpeed(options, device, () => _profile(options, device));
+  }
+
+  Future<int> _profile(ArgResults options, Device adb) async {
     final out = Directory(options.option('out')!)..createSync(recursive: true);
     final appPackages = options.multiOption('app-package').toSet();
-    final target = await _start(options);
+    final target = await _start(options, adb);
     final Profile profile;
     try {
       profile = await ProfileCollector(
         target,
         appPackages: appPackages.isEmpty ? {_pubspecName()} : appPackages,
         timeout: Duration(seconds: int.parse(options.option('timeout')!)),
+        slowdown: _slowdown(options),
       ).collect(tracePath: '${out.path}/trace.pftrace');
     } finally {
       await target.close();
@@ -411,7 +476,7 @@ class ProfileCommand extends Command<int> {
     return 0;
   }
 
-  Future<ProfileTarget> _start(ArgResults options) async {
+  Future<ProfileTarget> _start(ArgResults options, Device adb) async {
     final apk = options.option('apk'), package = options.option('package');
     if (options.option('device') case final device?) {
       if (apk != null) usageException('Pass either --apk or --device.');
@@ -424,7 +489,7 @@ class ProfileCommand extends Command<int> {
     if (apk == null || package == null) {
       usageException('Pass --apk and --package, or --device.');
     }
-    return ApkTarget.start(_device(options), apk: apk, package: package);
+    return ApkTarget.start(adb, apk: apk, package: package);
   }
 }
 
@@ -502,6 +567,7 @@ void _annotate(List<Finding> findings, String folder) {
 
 class RecordCommand extends Command<int> {
   RecordCommand() {
+    _addLowEndOptions(argParser);
     argParser
       ..addOption('device', abbr: 'd', help: 'Device id or name.')
       ..addOption(
@@ -562,6 +628,7 @@ class RecordCommand extends Command<int> {
           await ProfileCollector(
             target,
             appPackages: packages.isEmpty ? {_pubspecName()} : packages,
+            slowdown: _slowdown(options),
           ).record(
             tracePath: '${out.path}/trace.pftrace',
             trackBuilds: options.flag('track-builds'),

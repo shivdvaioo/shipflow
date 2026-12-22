@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'analyze.dart';
+import 'low_end.dart';
 import 'model.dart';
 import 'source.dart';
 
@@ -53,6 +55,10 @@ List<Finding> findProblems(
     ],
     ..._rebuilds(screen, source),
     ..._rendering(screen),
+  ],
+  if (profile.hasRealTimings) ...[
+    ..._startup(profile, source),
+    ..._lowEnd(profile, source),
   ],
   ..._leaks(profile.memory, source),
   ..._images(profile.images),
@@ -158,6 +164,67 @@ Iterable<Finding> _rebuilds(ScreenProfile screen, AppSource source) sync* {
       advice:
           'Listen lower in the tree (ListenableBuilder around the part that '
           'changes), pass static subtrees as `child`, and make them const.',
+    );
+  }
+}
+
+Iterable<Finding> _startup(Profile profile, AppSource source) sync* {
+  for (final phase in profile.startup) {
+    if (phase.name == mainPhase && phase.ms >= 300) {
+      yield Finding(
+        'startup',
+        phase.ms >= 800 ? Severity.high : Severity.medium,
+        'main() delays the first frame',
+        screen: 'startup',
+        source: source.functionNamed('main', 'package:app/main.dart'),
+        evidence:
+            '${_ms(phase.ms)} from the start of main() to the first build.',
+        advice:
+            'Await only what the first screen needs, run independent setup '
+            'together with Future.wait, and start analytics and similar '
+            'services after the first frame.',
+      );
+    }
+    // On an emulator this mostly measures the emulator.
+    if (phase.name == systemPhase && phase.ms >= 1000 && !profile.isEmulator) {
+      yield Finding(
+        'startup',
+        Severity.medium,
+        'Native code delays the start',
+        screen: 'startup',
+        evidence: '${_ms(phase.ms)} before the Flutter engine started.',
+        advice:
+            'Look for plugins and SDKs that initialize themselves in '
+            'Application.onCreate, content providers or the app delegate, and '
+            'start them later.',
+      );
+    }
+  }
+}
+
+Iterable<Finding> _lowEnd(Profile profile, AppSource source) sync* {
+  final slowdown = profile.slowdown;
+  if (slowdown == null) return;
+  for (final s in estimateLowEnd(profile, slowdown)) {
+    final share = s.lateThen / s.frames;
+    if (s.lateThen < 2 || share < 0.05 || s.lateThen <= s.lateNow) continue;
+    final slowest = s.slowest;
+    yield Finding(
+      'low_end',
+      share > 0.2 ? Severity.medium : Severity.low,
+      '${s.screen} would stutter on a slow phone',
+      screen: s.screen,
+      source: slowest == null
+          ? null
+          : source.functionNamed(slowest.name, slowest.url),
+      evidence:
+          'Estimate for a phone ${slowdown.toStringAsFixed(slowdown % 1 == 0 ? 0 : 1)}× '
+          'slower than this device: ${s.lateThen} of ${s.frames} frames late, '
+          '${s.lateNow} are now.',
+      advice: slowest == null || slowest.ms < lowEndBudgetMs
+          ? 'Build less per frame: smaller widgets, lazy lists, const.'
+          : 'Start with ${slowest.name}, which would take '
+                '${_ms(slowest.ms)} per visit.',
     );
   }
 }

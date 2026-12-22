@@ -87,6 +87,7 @@ Future<void> runShipflowBench({
   required FutureOr<void> Function() start,
   required List<BenchScreen> screens,
 }) async {
+  final mainAt = Timeline.now;
   final bench = _Bench(screens);
   try {
     // Not our binding: apps may bring their own subclass or zone.
@@ -111,12 +112,20 @@ Future<void> runShipflowBench({
       }
     }
 
+    // Reported late, but the visits above waited for frames to arrive.
+    final first = bench.frames.firstOrNull;
     registerExtension('ext.shipflow.run', (_, _) async {
       try {
         bench.frames.clear();
         return ServiceExtensionResponse.result(
           jsonEncode({
             'firstFrameAt': firstFrameAt,
+            if (first != null)
+              'startup': {
+                'main': mainAt,
+                'build': first.timestampInMicroseconds(FramePhase.buildStart),
+                'shown': first.timestampInMicroseconds(FramePhase.rasterFinish),
+              },
             'refreshRate':
                 PlatformDispatcher.instance.displays.first.refreshRate,
             'phases': await bench.run(interact: true),

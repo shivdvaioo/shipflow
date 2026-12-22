@@ -1,3 +1,5 @@
+import 'low_end.dart';
+
 /// Everything `shipflow profile` learned about one build.
 class Profile {
   Profile({
@@ -10,6 +12,8 @@ class Profile {
     required this.size,
     required this.requests,
     this.images = const [],
+    this.startup = const [],
+    this.slowdown,
   });
 
   final String device;
@@ -27,13 +31,45 @@ class Profile {
   final List<HttpCall> requests;
   final List<ImageUse> images;
 
+  /// Where the time to the first frame went, in order.
+  final List<StartupPhase> startup;
+
+  /// Set to also estimate a phone this many times slower.
+  final double? slowdown;
+
   Map<String, dynamic> toJson() => {
     'schema': 1,
     'device': device,
     'isEmulator': isEmulator,
     'hasRealTimings': hasRealTimings,
     'frameBudgetMs': frameBudgetMs,
-    'screens': [for (final s in screens) s.toJson()],
+    'startup': [
+      for (final p in startup) {'name': p.name, 'ms': p.ms},
+    ],
+    if (slowdown case final factor? when hasRealTimings)
+      'lowEnd': {
+        'slowdown': factor,
+        'screens': [
+          for (final s in estimateLowEnd(this, factor))
+            {
+              'name': s.screen,
+              'frames': s.frames,
+              'lateNow': s.lateNow,
+              'lateThen': s.lateThen,
+              'hitchNow': s.hitchNow,
+              'hitchThen': s.hitchThen,
+              'slowest': s.slowest?.name,
+              'slowestMs': s.slowest?.ms,
+            },
+        ],
+      },
+    'screens': [
+      for (final s in screens)
+        {
+          ...s.toJson(),
+          'hitch': hitchRatio(s.frames, frameBudgetMs, raster: !isEmulator),
+        },
+    ],
     'memory': memory.toJson(),
     'size': [
       for (final e in size)
@@ -119,6 +155,8 @@ class ScreenProfile {
     ],
   };
 }
+
+typedef StartupPhase = ({String name, double ms});
 
 typedef Frame = ({double buildMs, double rasterMs});
 
