@@ -17,7 +17,11 @@ Then stop it from happening again.
 
 ![Four findings, each with a file, a line and a suggested fix](docs/images/findings.png)
 
-<sub>A real report about a screen that was [built badly on purpose](app/lib/src/flaws.dart).</sub>
+<sub>A real report about a screen of our sample app that was [built badly on purpose](app/lib/src/flaws.dart). Yours shows your own screens, functions and lines.</sub>
+
+> **Works with any Flutter app:** shopping, travel, chat, banking, games with
+> Flutter widgets. ShipFlow knows nothing about your app in advance. You name your
+> screens, or just use the app while it records.
 
 ## Why you need it
 

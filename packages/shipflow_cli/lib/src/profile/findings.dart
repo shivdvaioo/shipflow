@@ -232,6 +232,8 @@ Iterable<Finding> _lowEnd(Profile profile, AppSource source) sync* {
   }
 }
 
+final _intrinsicWidgets = RegExp(r'\bIntrinsic(?:Height|Width)\(');
+
 /// Widgets that draw through an offscreen buffer.
 final _saveLayerWidgets = RegExp(
   r'\b(?:Opacity|ShaderMask|BackdropFilter|ColorFiltered)\(|'
@@ -266,10 +268,8 @@ Iterable<Finding> _rendering(ScreenProfile screen, AppSource source) sync* {
       screen: screen.name,
       evidence:
           '${i.count} intrinsic size passes in $frames frames, ${_ms(i.ms)}.',
-      source: source.usedIn(
-        widgets,
-        RegExp('\\b${i.name.replaceFirst('Render', '')}\\('),
-      ),
+      // The trace names the child that is measured, not the widget asking.
+      source: source.usedIn(widgets, _intrinsicWidgets),
       advice:
           'Avoid IntrinsicHeight and IntrinsicWidth in lists and animations. '
           'Give the children a fixed size or write a custom layout.',

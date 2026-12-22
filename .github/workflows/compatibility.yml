@@ -64,7 +64,7 @@ jobs:
           working-directory: wonderous
           script: |
             dart pub global run shipflow_cli:shipflow bench --head "$APK" --package "$APP_ID" --rounds 1 --timeout 120 --out out/result.json
-            dart pub global run shipflow_cli:shipflow profile --apk "$APK" --package "$APP_ID" --timeout 120 --out out/profile
+            dart pub global run shipflow_cli:shipflow profile --apk "$APK" --package "$APP_ID" --timeout 120 --low-end --out out/profile
             # Swipes stand in for a person using the app.
             (for i in $(seq 150); do adb shell input swipe 280 300 40 300 150; sleep 1; done) & dart pub global run shipflow_cli:shipflow record --device emulator-5554 --seconds 15 --out out/record -- --use-application-binary "$RUNNER_TEMP/unchanged.apk"
             jq -e '.screens[0].frames | length > 10' out/record/profile.json
