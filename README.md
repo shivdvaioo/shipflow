@@ -134,8 +134,10 @@ you which problem to look at, and keeps watching when you don't.
 
 ![Frame times and a flame graph that shows only your own code](docs/images/frames.png)
 
-**How would it feel on a cheap phone?** Add `--low-end`. The same screen that is
-smooth here would miss 328 of 451 frames on a phone four times slower:
+**How would it feel on a cheap phone?** Add `--low-end`. This is
+[Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app), a travel app
+we did not write. Its timeline runs smoothly here, but would miss an estimated 93
+of 96 frames on a phone four times slower:
 
 ![Table of late frames per screen, now and on a slower phone](docs/images/slow-phone.png)
 
@@ -196,8 +198,15 @@ It was also tried on apps we did not write:
   packages: `record` profiled it unmodified and listed 19 things to look at, among
   them a timeline that misses the frame budget in 9 of 53 frames. `scan` pointed
   to controllers that are never disposed.
-- **[LocalSend](https://github.com/localsend/localsend)**, 285 Dart files: `scan`
-  finished in seconds with 4 results.
+- **Big published apps**, code checks only:
+  [Ente Photos](https://github.com/ente-io/ente),
+  [Invoice Ninja](https://github.com/invoiceninja/admin-portal),
+  [Open Food Facts](https://github.com/openfoodfacts/smooth-app),
+  [Thunder](https://github.com/thunder-app/thunder) and
+  [Immich](https://github.com/immich-app/immich), 70,000 to 450,000 lines each.
+  Both checks together took 7 seconds or less per app. The first run also raised
+  hundreds of false alarms, because large apps clean up in ways ShipFlow did not
+  know. It knows them now, and results still need a look before you act on them.
 
 ## What runs where
 
