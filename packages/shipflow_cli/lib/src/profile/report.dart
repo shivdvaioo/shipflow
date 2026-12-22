@@ -107,7 +107,8 @@ ${table(['Measured twice (intrinsic size)','Passes','Time'],s.intrinsics.slice(0
 ${table(['Platform channel','Messages','Total wait'],s.channels.slice(0,15).map(c=>[name(c.name),c.count,ms(c.ms)]),'No platform channel messages.')}</div>`:''}`;
 const draw=()=>{flame(mine?onlyMine(s.cpu.flame):s.cpu.flame);$('mine').setAttribute('aria-pressed',mine);$('all').setAttribute('aria-pressed',!mine)};
 $('mine').onclick=()=>{mine=true;draw()};$('all').onclick=()=>{mine=false;draw()};draw()}
-D.screens.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s.name;b.onclick=()=>show(i);$('tabs').append(b)});show(0);
+D.screens.forEach((s,i)=>{const b=document.createElement('button');b.textContent=s.name;b.onclick=()=>show(i);$('tabs').append(b)});
+const worst=D.findings.find(f=>f.screen)?.screen;show(Math.max(0,D.screens.findIndex(s=>s.name===worst)));
 
 const M=D.memory;
 $('memory').innerHTML=`<div class="tiles">${tile('Whole process',size(M.processBytes))}${tile('Dart heap',size(M.heapBytes))}${tile('Held outside the heap',size(M.externalBytes),'mostly images')}</div>

@@ -39,7 +39,11 @@ jobs:
           mkdir benchmark
           cp ../compat/wonderous/main.dart benchmark/main.dart
           flutter pub add 'dev:shipflow_bench:{"path":"../packages/shipflow_bench"}'
+          flutter build apk --profile --target-platform android-x64
+          mv build/app/outputs/flutter-apk/app-profile.apk "$RUNNER_TEMP/unchanged.apk"
           flutter build apk --profile --target-platform android-x64 -t benchmark/main.dart
+          # Gradle would keep the memory that the emulator needs.
+          android/gradlew --project-dir android --stop
       - run: dart pub global activate --source path packages/shipflow_cli
       - name: Allow KVM and make room for the emulator
         run: |
@@ -61,8 +65,9 @@ jobs:
           script: |
             dart pub global run shipflow_cli:shipflow bench --head "$APK" --package "$APP_ID" --rounds 1 --timeout 120 --out out/result.json
             dart pub global run shipflow_cli:shipflow profile --apk "$APK" --package "$APP_ID" --timeout 120 --out out/profile
-            dart pub global run shipflow_cli:shipflow record --device emulator-5554 --seconds 15 --out out/record
+            dart pub global run shipflow_cli:shipflow record --device emulator-5554 --seconds 15 --out out/record -- --use-application-binary "$RUNNER_TEMP/unchanged.apk"
       - name: Summary
+        if: always()
         working-directory: wonderous
         run: |
           dart pub global run shipflow_cli:shipflow compare out/result.json | tee -a "$GITHUB_STEP_SUMMARY"

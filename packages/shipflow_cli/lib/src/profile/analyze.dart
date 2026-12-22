@@ -81,6 +81,7 @@ String packageUrl(
   required Set<String> appPackages,
   required Set<String> libraries,
 }) {
+  if (url.startsWith('org-dartlang-sdk:')) return url.split('/').last;
   if (!url.startsWith('file:')) return url;
   for (
     var at = url.indexOf('/lib/');

@@ -26,7 +26,8 @@ This builds your normal app in profile mode. Go to the slow screen, press
 Enter, use it, press Enter again, and open `profile/report.html`. Arguments
 after `--` go to `flutter run`, for example `-- --flavor dev`. To attach to an
 app that is already running in profile mode, pass `--uri` with the VM service
-address that `flutter run` prints.
+address that `flutter run` prints, and start that app with
+`--endless-trace-buffer` so that busy recordings stay complete.
 
 ## 1. Describe your screens
 
@@ -60,14 +61,15 @@ If a screen shows a placeholder first, pass `ready` with a future that
 completes when the content is there. That adds a second gated metric,
 `screen.<name>.ready`.
 
-Use fake data where you can. A benchmark that waits for a real
-server measures the server.
+Use fake data where you can. A benchmark that waits for a real server measures
+the server.
 
 ## 2. Turn on the workflow
 
 Commit the generated `.github/workflows/shipflow.yml`.
 
-Use a tag or commit instead of `main` (`shipflow init --ref v1.0.0`). All options are listed at the top of
+`shipflow init --ref v1.0.0` pins a tag or commit instead of `main`. All options
+are listed at the top of
 [`flutter-quality.yml`](../.github/workflows/flutter-quality.yml). The first
 pull request has no benchmark to compare with and is not gated.
 
