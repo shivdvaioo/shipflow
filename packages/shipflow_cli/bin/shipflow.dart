@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:shipflow_cli/src/bench.dart';
+import 'package:shipflow_cli/src/branches.dart';
 import 'package:shipflow_cli/src/compare.dart';
 import 'package:shipflow_cli/src/coverage.dart';
 import 'package:shipflow_cli/src/device.dart';
@@ -26,6 +27,7 @@ Future<void> main(List<String> args) async {
         )
         ..addCommand(BenchCommand())
         ..addCommand(CompareCommand())
+        ..addCommand(CompareBranchesCommand())
         ..addCommand(ProfileCommand())
         ..addCommand(RecordCommand())
         ..addCommand(InitCommand())
@@ -92,18 +94,29 @@ class BenchCommand extends Command<int> {
   }
 }
 
+void _addLimitOptions(ArgParser parser) => parser
+  ..addOption('threshold', defaultsTo: '12', help: 'Allowed slowdown in %.')
+  ..addOption('min-ms', defaultsTo: '10', help: 'Ignore smaller changes.')
+  ..addOption('max-ms', defaultsTo: '200', help: 'Never allow more.')
+  ..addOption('size-threshold', defaultsTo: '5', help: 'Allowed growth in %.');
+
+Limits _limits(ArgResults options) {
+  double number(String name) => double.parse(options.option(name)!);
+  return Limits(
+    time: number('threshold') / 100,
+    minMs: number('min-ms'),
+    maxMs: number('max-ms'),
+    size: number('size-threshold') / 100,
+  );
+}
+
 class CompareCommand extends Command<int> {
   CompareCommand() {
-    argParser
-      ..addOption('threshold', defaultsTo: '12', help: 'Allowed slowdown in %.')
-      ..addOption('min-ms', defaultsTo: '10', help: 'Ignore smaller changes.')
-      ..addOption('max-ms', defaultsTo: '200', help: 'Never allow more.')
-      ..addOption(
-        'size-threshold',
-        defaultsTo: '5',
-        help: 'Allowed growth in %.',
-      )
-      ..addOption('markdown', help: 'Also write the report to this file.');
+    _addLimitOptions(argParser);
+    argParser.addOption(
+      'markdown',
+      help: 'Also write the report to this file.',
+    );
   }
 
   @override
@@ -117,15 +130,9 @@ class CompareCommand extends Command<int> {
   int run() {
     final options = argResults!;
     if (options.rest.length != 1) usageException('Pass one result file.');
-    double number(String name) => double.parse(options.option(name)!);
     final report = compare(
       BenchResult.read(options.rest.single),
-      limits: Limits(
-        time: number('threshold') / 100,
-        minMs: number('min-ms'),
-        maxMs: number('max-ms'),
-        size: number('size-threshold') / 100,
-      ),
+      limits: _limits(options),
     );
     final markdown = report.toMarkdown();
     stdout.write(markdown);
@@ -133,6 +140,95 @@ class CompareCommand extends Command<int> {
       File(path).writeAsStringSync(markdown);
     }
     return report.failed ? 1 : 0;
+  }
+}
+
+class CompareBranchesCommand extends Command<int> {
+  CompareBranchesCommand() {
+    _addDeviceOptions(argParser);
+    _addLimitOptions(argParser);
+    argParser
+      ..addOption(
+        'package',
+        help:
+            'Android application id, with the suffix of the flavor.\n'
+            '(defaults to the one in android/app/build.gradle)',
+      )
+      ..addOption(
+        'setup',
+        help:
+            'Shell script to run in each checkout before building, e.g.\n'
+            r"""'cp "$SHIPFLOW_APP/.env" .'. SHIPFLOW_APP is your own app folder.""",
+      )
+      ..addOption(
+        'target',
+        abbr: 't',
+        defaultsTo: 'benchmark/main.dart',
+        help: 'Entry point that calls runShipflowBench().',
+      )
+      ..addOption('rounds', defaultsTo: '4', help: 'Turns per build.')
+      ..addOption('launches', defaultsTo: '5', help: 'Cold starts per turn.')
+      ..addOption('out', defaultsTo: 'result.json');
+  }
+
+  @override
+  final name = 'compare-branches';
+  @override
+  final description =
+      'Build two branches and compare their speed on a connected Android '
+      'device.\nYour checkout is not touched; uncommitted changes are not '
+      'measured.';
+  @override
+  String get invocation =>
+      'shipflow compare-branches [options] <base> <head> '
+      '[-- flutter build arguments]';
+
+  @override
+  Future<int> run() async {
+    final options = argResults!;
+    if (options.rest.length < 2) usageException('Pass two branches.');
+    final [base, head, ...buildArgs] = options.rest;
+    final app = AppInfo.read(Directory.current, _pubspecName());
+    final package = options.option('package') ?? app.applicationId;
+    if (package == null) usageException('Pass --package.');
+
+    final device = _device(options);
+    final temp = Directory.systemTemp.createTempSync('shipflow');
+    try {
+      final builder = BranchBuilder(
+        app: Directory.current,
+        folder: app.folder,
+        temp: temp,
+        // Also fails early if no device is connected.
+        platform: targetPlatform(
+          await device.shell(['getprop', 'ro.product.cpu.abi']),
+        ),
+        target: options.option('target')!,
+        setup: options.option('setup'),
+        buildArgs: buildArgs,
+      );
+      final commits = [
+        await builder.resolve(base),
+        await builder.resolve(head),
+      ];
+      stdout.writeln('Building $base (${commits[0].substring(0, 8)})');
+      final baseApk = await builder.build(commits[0], 'base');
+      stdout.writeln('Building $head (${commits[1].substring(0, 8)})');
+      final headApk = await builder.build(commits[1], 'head');
+
+      final result = await BenchRunner(
+        device,
+        package: package,
+        rounds: int.parse(options.option('rounds')!),
+        launches: int.parse(options.option('launches')!),
+      ).run(headApk: headApk, baseApk: baseApk);
+      result.write(options.option('out')!);
+      final report = compare(result, limits: _limits(options));
+      stdout.write('\nBase: $base, head: $head\n\n${report.toMarkdown()}');
+      return report.failed ? 1 : 0;
+    } finally {
+      temp.deleteSync(recursive: true);
+    }
   }
 }
 

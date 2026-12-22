@@ -73,6 +73,30 @@ are listed at the top of
 [`flutter-quality.yml`](../.github/workflows/flutter-quality.yml). The first
 pull request has no benchmark to compare with and is not gated.
 
+### Any branch, on demand
+
+The generated workflow also has a button: **Actions > ShipFlow > Run workflow**.
+Choose the branch to test and type the branch, tag or commit to compare it with.
+The result is in the summary of the run. GitHub shows the button once the
+workflow is on your default branch.
+
+The same on your machine, with an Android emulator or phone connected:
+
+```sh
+shipflow compare-branches main my-branch
+```
+
+Both branches are built in temporary checkouts, so you can have uncommitted work
+in yours. Files that are not in git are missing there; copy them with `--setup`:
+
+```sh
+shipflow compare-branches main my-branch --package com.example.my_app.staging \
+  --setup 'cp "$SHIPFLOW_APP/.env" .' -- --flavor staging
+```
+
+Both branches need `benchmark/main.dart`. To find out why one of them is slow,
+check it out and run `shipflow profile` or `shipflow record`.
+
 ### Larger apps
 
 ```yaml

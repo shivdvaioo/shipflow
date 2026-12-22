@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch, tag or commit to compare with
+        default: main
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -43,7 +48,7 @@ jobs:
     with:
       working-directory: app
       application-id: io.github.shivdvaioo.shipflow_demo
-      base-ref: ${{ github.event.pull_request.base.sha }}
+      base-ref: ${{ inputs.base || github.event.pull_request.base.sha }}
       min-coverage: 70
       # An old small phone, a current phone and a tablet.
       test-devices: >-

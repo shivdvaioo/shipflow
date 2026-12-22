@@ -5,6 +5,11 @@ name: Self-test
 
 on:
   workflow_dispatch:
+    inputs:
+      ios:
+        description: Also use a macOS runner
+        type: boolean
+        default: false
   schedule:
     - cron: "0 5 * * 1"
 
@@ -49,6 +54,57 @@ jobs:
       profile-args: --expect cpu,rebuild,leak,intrinsics
       rounds: 1
       integration-tests: false
-      ios: true
+      ios: ${{ github.event_name == 'schedule' || inputs.ios }}
       ios-profile-args: --expect rebuild,leak,intrinsics
       report-name: flaws
+
+  branches:
+    name: Compare two branches
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: 3.44.7
+          cache: true
+      - run: dart pub global activate --source path packages/shipflow_cli
+      - name: Commit a slower start on another branch
+        run: |
+          git switch -c slower
+          sed -i "s/'SHIPFLOW_STARTUP_DELAY_MS'/&, defaultValue: 800/" app/benchmark/main.dart
+          git -c user.name=ci -c user.email=ci@localhost commit -qam 'slower start'
+          git switch -q -
+          echo "START=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - name: Allow KVM and make room for the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Compare them
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          arch: x86_64
+          disk-size: 3000M
+          disable-animations: false
+          working-directory: app
+          # The gate has to fail with 1; 2 would mean the tool broke.
+          script: |
+            dart pub global run shipflow_cli:shipflow compare-branches "$START" slower --rounds 2 --setup 'test -f "$SHIPFLOW_APP/pubspec.yaml"' || test $? -eq 1 && test -f result.json && touch compared
+            dart pub global run shipflow_cli:shipflow compare result.json --markdown result.md || test $? -eq 1 && grep -q '❌ regression' result.md
+      - name: The checkout is as it was
+        run: |
+          cat app/result.md >> "$GITHUB_STEP_SUMMARY"
+          test -f app/compared
+          test "$(git rev-parse HEAD)" = "$START"
+          test "$(git worktree list | wc -l)" -eq 1
+          git diff --exit-code

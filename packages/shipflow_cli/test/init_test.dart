@@ -47,6 +47,7 @@ android {
         flavors: ['dev', 'prod'],
         flutterVersion: '3.44.7',
         routes: ['/cart'],
+        defaultBranch: 'develop',
       ),
       ref: 'v1.0.0',
     );
@@ -57,6 +58,7 @@ android {
     expect(files.values.first, contains("import 'package:shop/main.dart'"));
     expect(files.values.first, contains('///   /cart'));
     expect(files.values.last, contains('working-directory: apps/shop'));
+    expect(files.values.last, contains('default: develop'));
     expect(files.values.last, contains('flavor: dev # or prod'));
     expect(files.values.last, contains('flutter-quality.yml@v1.0.0'));
   });

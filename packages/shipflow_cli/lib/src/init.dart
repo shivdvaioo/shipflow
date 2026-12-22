@@ -11,6 +11,7 @@ class AppInfo {
     this.flavors = const [],
     this.flutterVersion,
     this.routes = const [],
+    this.defaultBranch = 'main',
   });
 
   factory AppInfo.read(Directory app, String package) {
@@ -40,6 +41,7 @@ class AppInfo {
         r'"flutter"\s*:\s*"(\d+\.\d+\.\d+)"',
       ).firstMatch(text('.fvmrc') ?? '')?[1],
       routes: findRoutes(sources),
+      defaultBranch: _defaultBranch(app),
     );
   }
 
@@ -51,6 +53,15 @@ class AppInfo {
   final List<String> flavors;
   final String? flutterVersion;
   final List<String> routes;
+  final String defaultBranch;
+
+  static String _defaultBranch(Directory app) {
+    final git = Process.runSync('git', [
+      'symbolic-ref', '--short', 'refs/remotes/origin/HEAD', //
+    ], workingDirectory: app.path);
+    final name = git.exitCode == 0 ? (git.stdout as String).trim() : '';
+    return name.isEmpty ? 'main' : name.replaceFirst('origin/', '');
+  }
 
   static String _folderInRepository(Directory app) {
     final git = Process.runSync('git', [
@@ -129,7 +140,7 @@ String _workflow(AppInfo app, String ref) {
     if (flavor != null)
       'flavor: $flavor${app.flavors.length > 1 ? ' # or ${app.flavors.skip(1).join(', ')}' : ''}',
     if (app.flutterVersion != null) 'flutter-version: ${app.flutterVersion}',
-    r'base-ref: ${{ github.event.pull_request.base.sha }}',
+    r'base-ref: ${{ inputs.base || github.event.pull_request.base.sha }}',
     'shipflow-ref: $ref',
     '# Turn these on once the numbers look right:',
     'check-format: false',
@@ -138,7 +149,14 @@ String _workflow(AppInfo app, String ref) {
   return '''
 name: ShipFlow
 
-on: pull_request
+on:
+  pull_request:
+  # Actions > ShipFlow > Run workflow: choose any branch to test.
+  workflow_dispatch:
+    inputs:
+      base:
+        description: Branch, tag or commit to compare with
+        default: ${app.defaultBranch}
 
 permissions:
   contents: read
