@@ -12,19 +12,22 @@
 <line x1="56" x2="610" y1="40.0" y2="40.0" stroke="#e4e7eb"/>
 <text x="48" y="44.0" text-anchor="end" fill="#59636e">2000</text>
 <circle cx="56.0" cy="97.6" r="2.5" fill="#2a78d6"/>
-<circle cx="333.0" cy="83.7" r="2.5" fill="#2a78d6"/>
-<circle cx="610.0" cy="88.4" r="2.5" fill="#2a78d6"/>
-<polyline points="56.0,97.6 333.0,83.7 610.0,88.4" fill="none" stroke="#2a78d6" stroke-width="2"/>
+<circle cx="240.7" cy="83.7" r="2.5" fill="#2a78d6"/>
+<circle cx="425.3" cy="88.4" r="2.5" fill="#2a78d6"/>
+<circle cx="610.0" cy="42.0" r="2.5" fill="#2a78d6"/>
+<polyline points="56.0,97.6 240.7,83.7 425.3,88.4 610.0,42.0" fill="none" stroke="#2a78d6" stroke-width="2"/>
 <circle cx="56.0" cy="259.9" r="2.5" fill="#d9622b"/>
-<circle cx="333.0" cy="259.6" r="2.5" fill="#d9622b"/>
-<circle cx="610.0" cy="259.5" r="2.5" fill="#d9622b"/>
-<polyline points="56.0,259.9 333.0,259.6 610.0,259.5" fill="none" stroke="#d9622b" stroke-width="2"/>
+<circle cx="240.7" cy="259.6" r="2.5" fill="#d9622b"/>
+<circle cx="425.3" cy="259.5" r="2.5" fill="#d9622b"/>
+<circle cx="610.0" cy="259.9" r="2.5" fill="#d9622b"/>
+<polyline points="56.0,259.9 240.7,259.6 425.3,259.5 610.0,259.9" fill="none" stroke="#d9622b" stroke-width="2"/>
 <circle cx="56.0" cy="261.4" r="2.5" fill="#1f9d6b"/>
-<circle cx="333.0" cy="261.2" r="2.5" fill="#1f9d6b"/>
-<circle cx="610.0" cy="260.9" r="2.5" fill="#1f9d6b"/>
-<polyline points="56.0,261.4 333.0,261.2 610.0,260.9" fill="none" stroke="#1f9d6b" stroke-width="2"/>
-<text x="620" y="264.9" fill="#1f9d6b">screen.cart 27</text>
-<text x="620" y="249.9" fill="#d9622b">screen.product 41</text>
-<text x="620" y="92.4" fill="#2a78d6">startup 1568</text>
-<text x="56" y="288" fill="#59636e">last 3 commits, newest on the right</text>
+<circle cx="240.7" cy="261.2" r="2.5" fill="#1f9d6b"/>
+<circle cx="425.3" cy="260.9" r="2.5" fill="#1f9d6b"/>
+<circle cx="610.0" cy="261.6" r="2.5" fill="#1f9d6b"/>
+<polyline points="56.0,261.4 240.7,261.2 425.3,260.9 610.0,261.6" fill="none" stroke="#1f9d6b" stroke-width="2"/>
+<text x="620" y="265.6" fill="#1f9d6b">screen.cart 22</text>
+<text x="620" y="250.6" fill="#d9622b">screen.product 37</text>
+<text x="620" y="46.0" fill="#2a78d6">startup 1982</text>
+<text x="56" y="288" fill="#59636e">last 4 commits, newest on the right</text>
 </svg>
