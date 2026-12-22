@@ -12,34 +12,37 @@
 <line x1="56" x2="610" y1="40.0" y2="40.0" stroke="#e4e7eb"/>
 <text x="48" y="44.0" text-anchor="end" fill="#59636e">2000</text>
 <circle cx="56.0" cy="97.6" r="2.5" fill="#2a78d6"/>
-<circle cx="135.1" cy="83.7" r="2.5" fill="#2a78d6"/>
-<circle cx="214.3" cy="88.4" r="2.5" fill="#2a78d6"/>
-<circle cx="293.4" cy="42.0" r="2.5" fill="#2a78d6"/>
-<circle cx="372.6" cy="51.1" r="2.5" fill="#2a78d6"/>
-<circle cx="451.7" cy="49.7" r="2.5" fill="#2a78d6"/>
-<circle cx="530.9" cy="50.6" r="2.5" fill="#2a78d6"/>
-<circle cx="610.0" cy="145.9" r="2.5" fill="#2a78d6"/>
-<polyline points="56.0,97.6 135.1,83.7 214.3,88.4 293.4,42.0 372.6,51.1 451.7,49.7 530.9,50.6 610.0,145.9" fill="none" stroke="#2a78d6" stroke-width="2"/>
+<circle cx="125.3" cy="83.7" r="2.5" fill="#2a78d6"/>
+<circle cx="194.5" cy="88.4" r="2.5" fill="#2a78d6"/>
+<circle cx="263.8" cy="42.0" r="2.5" fill="#2a78d6"/>
+<circle cx="333.0" cy="51.1" r="2.5" fill="#2a78d6"/>
+<circle cx="402.3" cy="49.7" r="2.5" fill="#2a78d6"/>
+<circle cx="471.5" cy="50.6" r="2.5" fill="#2a78d6"/>
+<circle cx="540.8" cy="145.9" r="2.5" fill="#2a78d6"/>
+<circle cx="610.0" cy="151.4" r="2.5" fill="#2a78d6"/>
+<polyline points="56.0,97.6 125.3,83.7 194.5,88.4 263.8,42.0 333.0,51.1 402.3,49.7 471.5,50.6 540.8,145.9 610.0,151.4" fill="none" stroke="#2a78d6" stroke-width="2"/>
 <circle cx="56.0" cy="259.9" r="2.5" fill="#d9622b"/>
-<circle cx="135.1" cy="259.6" r="2.5" fill="#d9622b"/>
-<circle cx="214.3" cy="259.5" r="2.5" fill="#d9622b"/>
-<circle cx="293.4" cy="259.9" r="2.5" fill="#d9622b"/>
-<circle cx="372.6" cy="258.7" r="2.5" fill="#d9622b"/>
-<circle cx="451.7" cy="258.8" r="2.5" fill="#d9622b"/>
-<circle cx="530.9" cy="258.2" r="2.5" fill="#d9622b"/>
+<circle cx="125.3" cy="259.6" r="2.5" fill="#d9622b"/>
+<circle cx="194.5" cy="259.5" r="2.5" fill="#d9622b"/>
+<circle cx="263.8" cy="259.9" r="2.5" fill="#d9622b"/>
+<circle cx="333.0" cy="258.7" r="2.5" fill="#d9622b"/>
+<circle cx="402.3" cy="258.8" r="2.5" fill="#d9622b"/>
+<circle cx="471.5" cy="258.2" r="2.5" fill="#d9622b"/>
+<circle cx="540.8" cy="261.4" r="2.5" fill="#d9622b"/>
 <circle cx="610.0" cy="261.4" r="2.5" fill="#d9622b"/>
-<polyline points="56.0,259.9 135.1,259.6 214.3,259.5 293.4,259.9 372.6,258.7 451.7,258.8 530.9,258.2 610.0,261.4" fill="none" stroke="#d9622b" stroke-width="2"/>
+<polyline points="56.0,259.9 125.3,259.6 194.5,259.5 263.8,259.9 333.0,258.7 402.3,258.8 471.5,258.2 540.8,261.4 610.0,261.4" fill="none" stroke="#d9622b" stroke-width="2"/>
 <circle cx="56.0" cy="261.4" r="2.5" fill="#1f9d6b"/>
-<circle cx="135.1" cy="261.2" r="2.5" fill="#1f9d6b"/>
-<circle cx="214.3" cy="260.9" r="2.5" fill="#1f9d6b"/>
-<circle cx="293.4" cy="261.6" r="2.5" fill="#1f9d6b"/>
-<circle cx="372.6" cy="261.0" r="2.5" fill="#1f9d6b"/>
-<circle cx="451.7" cy="261.3" r="2.5" fill="#1f9d6b"/>
-<circle cx="530.9" cy="260.7" r="2.5" fill="#1f9d6b"/>
-<circle cx="610.0" cy="261.5" r="2.5" fill="#1f9d6b"/>
-<polyline points="56.0,261.4 135.1,261.2 214.3,260.9 293.4,261.6 372.6,261.0 451.7,261.3 530.9,260.7 610.0,261.5" fill="none" stroke="#1f9d6b" stroke-width="2"/>
-<text x="620" y="265.5" fill="#1f9d6b">screen.cart 22</text>
-<text x="620" y="250.5" fill="#d9622b">screen.product 23</text>
-<text x="620" y="149.9" fill="#2a78d6">startup 1055</text>
-<text x="56" y="288" fill="#59636e">last 8 commits, newest on the right</text>
+<circle cx="125.3" cy="261.2" r="2.5" fill="#1f9d6b"/>
+<circle cx="194.5" cy="260.9" r="2.5" fill="#1f9d6b"/>
+<circle cx="263.8" cy="261.6" r="2.5" fill="#1f9d6b"/>
+<circle cx="333.0" cy="261.0" r="2.5" fill="#1f9d6b"/>
+<circle cx="402.3" cy="261.3" r="2.5" fill="#1f9d6b"/>
+<circle cx="471.5" cy="260.7" r="2.5" fill="#1f9d6b"/>
+<circle cx="540.8" cy="261.5" r="2.5" fill="#1f9d6b"/>
+<circle cx="610.0" cy="261.6" r="2.5" fill="#1f9d6b"/>
+<polyline points="56.0,261.4 125.3,261.2 194.5,260.9 263.8,261.6 333.0,261.0 402.3,261.3 471.5,260.7 540.8,261.5 610.0,261.6" fill="none" stroke="#1f9d6b" stroke-width="2"/>
+<text x="620" y="265.6" fill="#1f9d6b">screen.cart 22</text>
+<text x="620" y="250.6" fill="#d9622b">screen.product 23</text>
+<text x="620" y="155.4" fill="#2a78d6">startup 1005</text>
+<text x="56" y="288" fill="#59636e">last 9 commits, newest on the right</text>
 </svg>
