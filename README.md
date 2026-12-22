@@ -6,6 +6,8 @@ and turns a git tag into signed store builds.
 - **Profile** any Flutter app and get one report with a ranked list of what to
   fix. Works without changing the app.
 - **Gate** every pull request on startup time, screen times and app size.
+- **Check** the code for likely leaks and security problems in seconds, without a
+  device.
 - **Release** by pushing a tag: versioned, signed, uploaded, with release notes.
 
 ## Try it on your app
@@ -15,13 +17,16 @@ dart pub global activate --source git https://github.com/shivdvaioo/shipflow \
   --git-path packages/shipflow_cli
 
 cd my_app
+shipflow scan                   # likely leaks and slow lists, no device needed
+shipflow security               # reviews code and settings, offers fixes
 shipflow record --device <id>   # from `flutter devices`
 ```
 
 Use the app, press Enter, open `profile/report.html`. When you want this on
 every pull request, run `shipflow init`. To compare two branches yourself, run
 `shipflow compare-branches main my-branch`. To let an AI coding tool find a
-problem and prove its fix, run `shipflow mcp`. The [adoption guide](docs/ADOPTING.md)
+problem and prove its fix, run `shipflow mcp`, or install the
+[Claude Code plugin](plugins/shipflow/README.md). The [adoption guide](docs/ADOPTING.md)
 covers flavors, secrets, code generation and monorepos.
 
 ![Profile report](docs/images/report.png)
@@ -33,8 +38,9 @@ covers flavors, secrets, code generation and monorepos.
 | Frames | Build and raster times with percentiles, dropped frames, hitch ratio, 60 to 120 Hz |
 | CPU | Flame graph and hottest functions, charged to the function of yours that caused them |
 | Widgets | Rebuilds per widget and frame, intrinsic layout passes, offscreen layers |
-| Memory | Leaks, allocations, garbage collection, images decoded larger than shown |
-| Startup | Time to first frame, split into system, Flutter engine, your `main()` and first screen |
+| Security | Secrets in the code, unencrypted storage and traffic, signing, Android and iOS settings, vulnerable packages |
+| Memory | Leaks, growing lists, allocations, garbage collection, images decoded larger than shown |
+| Startup | Time to first frame, split into system, Flutter engine, your `main()` and first screen, and on to a usable home |
 | Screens | Time to first frame, and to real content |
 | Slow phones | Estimate of what would stutter on a phone several times slower |
 | Traffic | HTTP requests, platform channel messages |
@@ -101,5 +107,6 @@ out there instead of printing misleading numbers. Battery use is not measured.
 - [`packages/shipflow_cli`](packages/shipflow_cli): the `shipflow` command
 - [`packages/shipflow_bench`](packages/shipflow_bench): opens and times screens inside the app
 - [`.github/workflows`](.github/workflows): reusable quality and release workflows
+- [`plugins/shipflow`](plugins/shipflow): plugin for Claude Code
 - [`app`](app): sample shop that the pipeline runs on
 - [Architecture](docs/ARCHITECTURE.md) and the original [requirements](docs/PRD.md)

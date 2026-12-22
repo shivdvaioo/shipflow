@@ -57,6 +57,11 @@ does. Add `use:` to scroll or tap while profiling.
 If your app needs a login, start it with a test account or a fake session:
 `start: () { useFakeSession(); return app.main(); }`.
 
+If your app shows its own splash screen first, pass `ready:` to
+`runShipflowBench` with a future that completes when home has its content. The
+time from tapping the icon to a usable home is then gated as `startup.ready`,
+and screens are only opened after it.
+
 If a screen shows a placeholder first, pass `ready` with a future that
 completes when the content is there. That adds a second gated metric,
 `screen.<name>.ready`.
@@ -123,7 +128,7 @@ not receive secrets, so it has to cope with an empty value if you accept them.
 
 By default the profiler only informs. `--fail-on` turns kinds of findings into
 errors, and `--ignore` hides ones you have accepted. The kinds are `jank`,
-`raster_jank`, `startup`, `low_end`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
+`raster_jank`, `startup`, `low_end`, `growing`, `not_disposed`, `cpu`, `rebuild`, `leak`, `save_layer`, `intrinsics`,
 `oversized_image`, `channel`, `asset`, `slow_request` and `failed_request`.
 
 `ios: true` adds a run on an iOS simulator with the integration tests, leaks
@@ -168,22 +173,49 @@ On Android phones that support it, `--fixed-speed` keeps the processors at one
 speed during `bench`, `compare-branches` and `profile --apk`, which makes results
 steadier.
 
+### Without a device
+
+```sh
+shipflow scan       # likely leaks, forgotten dispose() calls, slow lists
+shipflow security   # secrets, storage, connections, signing, settings
+```
+
+Both read the code in seconds. `scan` reports what looks wrong; only `profile`
+proves a leak. Silence a line with `// shipflow:ignore`.
+
+`security` follows the [OWASP Mobile Top 10](https://owasp.org/www-project-mobile-top-10/)
+and writes `security/report.html`. In a terminal it offers to make the fixes it
+can: turning off backups and unencrypted traffic, and adding encrypted storage.
+It shows each change and asks first. `--online` also looks up known
+vulnerabilities of your packages, for which it sends their names and versions to
+[osv.dev](https://osv.dev). It never prints the secrets it finds.
+
+It reads the app only. Your server's rules decide who gets which data, and a
+penetration test finds what no code review can. Test those too.
+
+In CI both appear in the summary. `security-fail-on: high` blocks the pull
+request.
+
 ### Fixing a leak
 
 A leak finding names what keeps the object alive, the line that caused it and
 the missing clean-up. After fixing it, run the same command again: the summary
 starts with what is gone and what is new since the last profile.
 
-ShipFlow finds leaks in the screens it visits. Flutter's own
-[leak_tracker](https://pub.dev/packages/leak_tracker) finds objects that were
-never disposed in widget tests. They complement each other.
+Lists that keep growing in static fields and long-lived objects are reported by
+name. Controllers that are never disposed only show up in debug builds: on an iOS
+simulator, or anywhere with `shipflow profile --device <id> --debug`. For widget
+tests, Flutter has [leak_tracker](https://pub.dev/packages/leak_tracker).
 
 ### With an AI coding tool
 
-`shipflow mcp` gives any tool that supports the Model Context Protocol three
-abilities: profile the app, record it, and compare two versions. It can find a
+For Claude Code there is a [plugin](../plugins/shipflow/README.md).
+
+`shipflow mcp` gives any tool that supports the Model Context Protocol five
+abilities: scan the code, check its security, profile the app, record it, and
+compare two versions. It can find a
 problem, change the code, and then prove with a measurement that the change
-helped. With Claude Code, in the app folder:
+helped. Without the plugin, in the app folder:
 
 ```sh
 claude mcp add shipflow -- shipflow mcp

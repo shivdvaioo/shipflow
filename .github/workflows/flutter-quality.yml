@@ -90,6 +90,10 @@ on:
         description: Extra `shipflow profile` arguments.
         type: string
         default: ""
+      security-fail-on:
+        description: Fail on security issues of this risk or higher (high, medium, low). Empty only reports them.
+        type: string
+        default: ""
       low-end:
         description: >-
           Also profile on a small, old phone: Android 9 with 2 GB of memory and
@@ -175,6 +179,22 @@ jobs:
         run: |
           $INSTALL_SHIPFLOW
           dart pub global run shipflow_cli:shipflow coverage --min "$MIN" coverage/lcov.info
+      - name: Scan code and review security
+        env:
+          FAIL_ON: ${{ inputs.security-fail-on }}
+        run: |
+          $INSTALL_SHIPFLOW > /dev/null
+          out="$RUNNER_TEMP/security"
+          {
+            echo '### Likely leaks and slow lists'
+            echo '```'
+            dart pub global run shipflow_cli:shipflow scan
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          code=0
+          dart pub global run shipflow_cli:shipflow security --out "$out" ${FAIL_ON:+--fail-on "$FAIL_ON"} || code=$?
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $code
 
   integration:
     name: Integration tests (${{ matrix.device.profile }}, API ${{ matrix.device.api }})

@@ -101,6 +101,10 @@ are assigned to screens. Each CPU sample is charged to the innermost function
 from your own packages, so a slow `List.sort` shows up under the function that
 called it.
 
+`scan` and `security` match patterns in the text of the project instead of a
+resolved syntax tree. That needs no `pub get` and takes seconds, but it cannot
+follow a value from one file to another, so results are leads and not proofs.
+
 The start is split with marks on the same clock: when the engine starts, when
 `main()` starts, and the first frame's build and raster times. What Android
 measured beyond that is the system and native code. iOS does not report that
