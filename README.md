@@ -17,11 +17,11 @@ Then stop it from happening again.
 
 ![Four findings, each with a file, a line and a suggested fix](docs/images/findings.png)
 
-<sub>A real report about a screen of our sample app that was [built badly on purpose](app/lib/src/flaws.dart). Yours shows your own screens, functions and lines.</sub>
+<sub>Four of the findings in a real report about [Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app), a travel app we did not write. Yours shows your own screens, functions and lines.</sub>
 
-> **Works with any Flutter app:** shopping, travel, chat, banking, games with
-> Flutter widgets. ShipFlow knows nothing about your app in advance. You name your
-> screens, or just use the app while it records.
+> **Works with any Flutter app:** chat, banking, travel, health, news, shopping,
+> or the tool your company uses inside. ShipFlow knows nothing about your app in
+> advance. You name your screens, or just use the app while it records.
 
 ## Install
 
@@ -81,8 +81,8 @@ generation, monorepos and signed store releases from a git tag.
 
 A small app is easy to keep fast: one person knows every screen. Then it grows.
 More features, more packages, more people, and nobody can hold all of it in their
-head. A change to the cart slows down the home screen, and the person who made it
-never opens the home screen.
+head. A change to one screen slows down another, and the person who made it never
+opens the other one.
 
 Apps rarely become slow in one day. Every release adds a little: a listener that
 is never removed, a sort inside `build()`, one more service started in `main()`.
@@ -135,12 +135,13 @@ you which problem to look at, and keeps watching when you don't.
 
 </details>
 
-![Frame times and a flame graph that shows only your own code](docs/images/frames.png)
+![A bar for every frame, with the time to build and to draw it](docs/images/frames.png)
 
-**How would it feel on a cheap phone?** Add `--low-end`. This is
-[Wonderous](https://github.com/gskinnerTeam/flutter-wonderous-app), a travel app
-we did not write. Its timeline runs smoothly here, but would miss an estimated 93
-of 96 frames on a phone four times slower:
+<sub>Every frame of the timeline in Wonderous, on an emulator. Drawing (raster) is slower there than on a phone.</sub>
+
+**How would it feel on a cheap phone?** Add `--low-end`. The code of that timeline
+keeps up here, but would be late for an estimated 94 of 102 frames on a phone four
+times slower:
 
 ![Table of late frames per screen, now and on a slower phone](docs/images/slow-phone.png)
 
@@ -209,6 +210,9 @@ It was also tried on apps we did not write:
   packages: `record` profiled it unmodified and listed 19 things to look at, among
   them a timeline that misses the frame budget in 9 of 53 frames. `scan` pointed
   to controllers that are never disposed.
+- **[Thunder](https://github.com/thunder-app/thunder)**, a social app: two of its
+  screens were profiled on an emulator. ShipFlow found a logo that wastes 8.3 MB of
+  memory, and no leaks.
 - **Big published apps**, code checks only:
   [Ente Photos](https://github.com/ente-io/ente),
   [Invoice Ninja](https://github.com/invoiceninja/admin-portal),
@@ -244,7 +248,7 @@ ShipFlow is young: if something fails on your phone, please
 - [`packages/shipflow_bench`](packages/shipflow_bench): opens and times screens inside the app
 - [`.github/workflows`](.github/workflows): reusable quality and release workflows
 - [`plugins/shipflow`](plugins/shipflow): plugin for Claude Code
-- [`app`](app): sample shop that the pipeline runs on
+- [`app`](app): small sample app for ShipFlow's own tests. You don't need it
 - [Architecture](docs/ARCHITECTURE.md) and the original [requirements](docs/PRD.md)
 
 ## License

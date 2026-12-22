@@ -27,7 +27,7 @@ flowchart LR
 | `.github/workflows/flutter-release.yml` | Reusable workflow from tag to signed release |
 | `.github/workflows/self-test.yml` | Weekly proof that the gate and the profiler still catch planted problems |
 | `.github/workflows/compatibility.yml` | Monthly run on Wonderous, a production app |
-| `app` | Sample shop the pipeline runs on |
+| `app` | Small sample app for ShipFlow's own tests |
 
 ## How the gate decides
 
