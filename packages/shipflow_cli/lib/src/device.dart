@@ -88,10 +88,11 @@ class Device {
     await shell(['am', 'start', '-W', '-n', activity, ...extras]);
 
     final deadline = DateTime.now().add(timeout);
+    LaunchLog? log;
     while (DateTime.now().isBefore(deadline)) {
-      final log = LaunchLog.parse(
+      log = LaunchLog.parse(
         await adb([
-          'logcat', '-d', '-v', 'brief', //
+          'logcat', '-d', '-v', 'epoch', //
           'shipflow:I', 'flutter:I', 'ActivityTaskManager:I',
           'ActivityManager:I', '*:S', // Its name up to Android 9.
         ]),
@@ -103,8 +104,12 @@ class Device {
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
     throw DeviceException(
-      'no complete result within ${timeout.inSeconds}s. '
-      'Is the APK a profile build of a shipflow_bench target?',
+      log == null || log.isEmpty
+          ? 'the app reported nothing within ${timeout.inSeconds}s. '
+                'Is the APK a profile build of a shipflow_bench target?'
+          : 'the app did not finish within ${timeout.inSeconds}s. Got '
+                '${[...log.metrics.keys, if (log.done) 'done'].join(', ')}. '
+                'Pass a longer --timeout if the device is slow.',
     );
   }
 

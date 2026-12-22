@@ -236,6 +236,12 @@ typedef Allocation = ({String type, bool isApp, int bytes, int instances});
 /// Instances that survived garbage collection after leaving every screen.
 typedef Growth = ({String type, bool isApp, int instances, int bytes});
 
+/// A list, map or set that got longer with the visits: `Cart._log`.
+typedef Growing = ({String name, int before, int after});
+
+/// Objects created at one line of code that were never disposed.
+typedef Undisposed = ({String type, String url, int line, int count});
+
 /// Why a leaked object is still reachable.
 class Holder {
   const Holder({required this.path, this.callback, this.types = const {}});
@@ -259,6 +265,8 @@ class MemoryProfile {
     required this.allocations,
     required this.growth,
     this.holders = const {},
+    this.growing = const [],
+    this.undisposed = const [],
   });
 
   final int heapBytes;
@@ -274,6 +282,10 @@ class MemoryProfile {
 
   /// By class name, for classes of the app that seem to leak.
   final Map<String, Holder> holders;
+  final List<Growing> growing;
+
+  /// Only debug builds know this.
+  final List<Undisposed> undisposed;
 
   Map<String, dynamic> toJson() => {
     'heapBytes': heapBytes,
@@ -288,6 +300,14 @@ class MemoryProfile {
           'bytes': a.bytes,
           'instances': a.instances,
         },
+    ],
+    'growing': [
+      for (final g in growing)
+        {'name': g.name, 'before': g.before, 'after': g.after},
+    ],
+    'undisposed': [
+      for (final u in undisposed)
+        {'type': u.type, 'url': u.url, 'line': u.line, 'count': u.count},
     ],
     'growth': [
       for (final g in growth.take(40))

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:vm_service/vm_service.dart' hide Frame;
 import 'package:vm_service/vm_service_io.dart';
@@ -374,10 +375,12 @@ class ProfileCollector {
     return null;
   }
 
-  Future<_Run> _run() async => _Run(
+  /// [track] also records what is created and never disposed.
+  Future<_Run> _run({bool track = false}) async => _Run(
     (await _vm.callServiceExtension(
       'ext.shipflow.run',
       isolateId: _isolate,
+      args: {if (track) 'track': 'true'},
     )).json!,
   );
 
@@ -427,20 +430,40 @@ class ProfileCollector {
 
   Future<MemoryProfile> _memory() async {
     await _run(); // Lets caches that fill once settle before the baseline.
+    // First, because looking at objects keeps them alive for a while.
+    final sizes = await _collections();
     final before = await _vm.getAllocationProfile(
       _isolate,
       gc: true,
       reset: true,
     );
+    late _Run last;
     for (var i = 0; i < leakCycles; i++) {
-      await _run();
+      last = await _run(track: true);
     }
-    return _memoryAfter(before, cycles: leakCycles);
+    return _memoryAfter(
+      before,
+      cycles: leakCycles,
+      sizes: sizes,
+      undisposed: [
+        for (final u in (last.json['undisposed'] as List? ?? []).cast<Map>())
+          if (isAppUrl(u['url'] as String, appPackages) &&
+              (u['count'] as int) >= leakCycles)
+            (
+              type: u['type'] as String,
+              url: u['url'] as String,
+              line: u['line'] as int,
+              count: u['count'] as int,
+            ),
+      ],
+    );
   }
 
   Future<MemoryProfile> _memoryAfter(
     AllocationProfile before, {
     required int cycles,
+    Map<String, int> sizes = const {},
+    List<Undisposed> undisposed = const [],
   }) async {
     final usage = await _vm.getMemoryUsage(_isolate);
     final process =
@@ -448,17 +471,123 @@ class ProfileCollector {
         (await _vm.getProcessMemoryUsage()).root?.size;
     final after = await _vm.getAllocationProfile(_isolate, gc: true);
     final growth = analyzeGrowth(before, after, appPackages: appPackages);
+    final holders = cycles == 0
+        ? const <String, Holder>{}
+        : await _holders(after, growth.where((g) => g.instances >= cycles));
+    final sizesAfter = cycles == 0
+        ? const <String, int>{}
+        : await _collections();
     return MemoryProfile(
+      undisposed: undisposed,
+      growing: [
+        for (final MapEntry(key: name, value: size) in sizesAfter.entries)
+          if (sizes[name] case final old? when size - old >= cycles)
+            (name: name, before: old, after: size),
+      ],
       heapBytes: usage.heapUsage ?? 0,
       externalBytes: usage.externalUsage ?? 0,
       processBytes: process ?? 0,
       cycles: cycles,
       allocations: analyzeAllocations(after, appPackages: appPackages),
       growth: growth,
-      holders: cycles == 0
-          ? const {}
-          : await _holders(after, growth.where((g) => g.instances >= cycles)),
+      holders: holders,
     );
+  }
+
+  /// Static and top-level variables of the app, looked up once.
+  List<({String name, String id})>? _variables;
+
+  Future<List<({String name, String id})>> _findVariables() async {
+    final found = <({String name, String id})>[];
+    final isolate = await _vm.getIsolate(_isolate);
+    await _each(isolate.libraries ?? <LibraryRef>[], (library) async {
+      if (!isAppUrl(library.uri, appPackages)) return;
+      final object = await _vm.getObject(_isolate, library.id!);
+      for (final v in (object as Library).variables ?? <FieldRef>[]) {
+        found.add((name: _plain(v.name), id: v.id!));
+      }
+    });
+    final classes = await _vm.getClassList(_isolate);
+    await _each(classes.classes ?? <ClassRef>[], (type) async {
+      if (!isAppUrl(type.library?.uri, appPackages)) return;
+      final object = await _vm.getObject(_isolate, type.id!);
+      for (final f in (object as Class).fields ?? <FieldRef>[]) {
+        if (f.isStatic ?? false) {
+          found.add((name: '${type.name}.${_plain(f.name)}', id: f.id!));
+        }
+      }
+    });
+    return found;
+  }
+
+  /// Lengths of the lists, maps and sets that live as long as the app: in
+  /// static and top-level variables, and in app objects that exist only a few
+  /// times, such as stores and services.
+  Future<Map<String, int>> _collections() async {
+    final sizes = <String, int>{};
+    void note(String name, Object? value) {
+      if (value case InstanceRef(
+        kind: 'List' || 'Map' || 'Set',
+        :final length?,
+      )) {
+        sizes[name] = max(sizes[name] ?? 0, length);
+      }
+    }
+
+    await _each(_variables ??= await _findVariables(), (variable) async {
+      final field = await _vm.getObject(_isolate, variable.id) as Field;
+      note(variable.name, field.staticValue);
+    });
+    final heap = await _vm.getAllocationProfile(_isolate, gc: true);
+    final few = [
+      for (final m in heap.members ?? <ClassHeapStats>[])
+        if (isAppUrl(m.classRef?.library?.uri, appPackages) &&
+            (m.instancesCurrent ?? 0) > 0 &&
+            m.instancesCurrent! <= 3)
+          m.classRef!,
+    ];
+    await _each(few, (type) async {
+      final found = await _vm.getInstances(_isolate, type.id!, 3);
+      for (final ref in found.instances ?? <ObjRef>[]) {
+        final object = await _vm.getObject(_isolate, ref.id!);
+        if (object is! Instance) continue;
+        for (final field in object.fields ?? <BoundField>[]) {
+          // Fields inherited from Flutter are not the app's business.
+          final owner = field.decl?.owner;
+          if (owner is ClassRef && !isAppUrl(owner.library?.uri, appPackages)) {
+            continue;
+          }
+          final name = field.decl?.name ?? '${field.name}';
+          note('${type.name}.${_plain(name)}', field.value);
+        }
+      }
+    });
+    return sizes;
+  }
+
+  /// The VM appends a library key to private names: `_log@123`.
+  static String _plain(String? name) => (name ?? '?').split('@').first;
+
+  /// Runs [body] for all [items], many at a time. Objects can disappear while
+  /// they are being looked at.
+  static Future<void> _each<T>(
+    List<T> items,
+    Future<void> Function(T) body,
+  ) async {
+    for (var i = 0; i < items.length; i += 32) {
+      await Future.wait([
+        for (final item in items.skip(i).take(32))
+          () async {
+            try {
+              await body(item);
+            } on SentinelException {
+              return;
+            } on RPCError {
+              return;
+            }
+          }(),
+      ]);
+    }
   }
 
   Future<Map<String, Holder>> _holders(

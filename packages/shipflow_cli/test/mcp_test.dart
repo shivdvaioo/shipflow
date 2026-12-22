@@ -52,7 +52,13 @@ void main() {
     expect(answers[0]['result']['protocolVersion'], '2025-03-26');
     expect(
       [for (final t in answers[1]['result']['tools'] as List) t['name']],
-      ['profile_app', 'record_app', 'compare_branches'],
+      [
+        'scan_code',
+        'check_security',
+        'profile_app',
+        'record_app',
+        'compare_branches',
+      ],
     );
   });
 

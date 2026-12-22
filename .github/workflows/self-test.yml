@@ -51,12 +51,12 @@ jobs:
       working-directory: app
       application-id: io.github.shivdvaioo.shipflow_demo
       bench-args: --dart-define=SHIPFLOW_FLAWS=true
-      profile-args: --low-end --fixed-speed --expect cpu,rebuild,leak:removeListener(_onCartChanged),intrinsics,low_end
+      profile-args: --low-end --fixed-speed --expect cpu,rebuild,leak:removeListener(_onCartChanged),leak:_tick.cancel(),leak:_newOrders.cancel(),growing:visits,save_layer,intrinsics,low_end
       low-end: true
       rounds: 1
       integration-tests: false
       ios: ${{ github.event_name == 'schedule' || inputs.ios }}
-      ios-profile-args: --expect rebuild,leak:removeListener(_onCartChanged),intrinsics
+      ios-profile-args: --expect rebuild,leak:removeListener(_onCartChanged),leak:_tick.cancel(),leak:_newOrders.cancel(),growing:visits,not_disposed:TextEditingController,intrinsics
       report-name: flaws
 
   # On a manual run, the newest commit is compared with itself.

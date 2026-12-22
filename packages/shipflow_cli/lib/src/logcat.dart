@@ -21,7 +21,13 @@ class LaunchLog {
     var done = false;
     String? error;
     Uri? vmService;
+    double? startedAt, firstFrameAt;
     for (final line in const LineSplitter().convert(logcat.substring(start))) {
+      if (startedAt == null &&
+          line.contains('START u0') &&
+          line.contains('cmp=$package/')) {
+        startedAt = _time(line);
+      }
       final drawn = _fullyDrawn.firstMatch(line);
       if (drawn != null && drawn[1] == package) {
         // Later reports come from the app itself, not from the first frame.
@@ -40,14 +46,30 @@ class LaunchLog {
       switch (event) {
         case {'metric': final String name, 'ms': final num ms}:
           metrics[name] = ms.toDouble();
+        case {'firstFrame': true}:
+          firstFrameAt ??= _time(line);
         case {'done': true}:
           done = true;
         case {'error': final String message}:
           error = message;
       }
     }
+    // Flutter reports to Android only from version 10 on. Before that, take the
+    // time between the system's launch entry and the app's first frame.
+    if (done && startedAt != null && firstFrameAt != null) {
+      final ms = (firstFrameAt - startedAt) * 1000;
+      metrics.putIfAbsent('startup', () => ms.roundToDouble());
+    }
+    // The app counts from its first frame, the platform from the launch.
+    if (metrics case {'startup': final start, 'startup.ready': final ready}) {
+      metrics['startup.ready'] = start + ready;
+    }
     return LaunchLog._(metrics, done, error, vmService);
   }
+
+  /// Seconds since 1970 at the start of a line in logcat's `epoch` format.
+  static double? _time(String line) =>
+      double.tryParse(line.trimLeft().split(' ').first);
 
   static final _fullyDrawn = RegExp(r'Fully drawn ([\w.]+)/\S+: \+(\w+)');
 
@@ -61,6 +83,8 @@ class LaunchLog {
 
   /// On-device address of the VM service; only printed by profile builds.
   final Uri? vmService;
+
+  bool get isEmpty => metrics.isEmpty && !done;
 
   bool get complete => done && metrics.containsKey('startup');
 }

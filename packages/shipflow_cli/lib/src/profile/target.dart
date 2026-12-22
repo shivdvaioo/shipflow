@@ -142,16 +142,17 @@ class FlutterRunTarget extends ProfileTarget {
     required String deviceId,
     required String target,
     List<String> buildArgs = const [],
+    bool debug = false,
     Duration timeout = const Duration(minutes: 15),
   }) async {
     final info = await _describe(deviceId);
     final isEmulator = info['emulator'] as bool? ?? false;
     final isIos = '${info['targetPlatform']}'.startsWith('ios');
     // Apple's simulators cannot run ahead-of-time compiled Dart.
-    final isDebug = isIos && isEmulator;
+    final isDebug = debug || isIos && isEmulator;
     if (isDebug) {
       stdout.writeln(
-        'The iOS simulator only runs debug builds. Timings are left out; '
+        '${debug ? 'This is a debug build.' : 'The iOS simulator only runs debug builds.'} Timings are left out; '
         'leaks, rebuilds and requests are still measured.',
       );
     }

@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:developer';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
@@ -83,9 +84,14 @@ const _timeout = Duration(seconds: 20);
 ///
 /// [start] is usually the app's own `main`. It may be asynchronous and may set
 /// up its own binding, zone or splash screen.
+///
+/// If the app begins with a splash screen drawn by Flutter, let [ready]
+/// complete when the home screen has its content. It adds the metric
+/// `startup.ready`, and the screens are only opened after that.
 Future<void> runShipflowBench({
   required FutureOr<void> Function() start,
   required List<BenchScreen> screens,
+  Future<void> Function()? ready,
 }) async {
   final mainAt = Timeline.now;
   final bench = _Bench(screens);
@@ -97,6 +103,18 @@ Future<void> runShipflowBench({
     await started;
     await binding.waitUntilFirstFrameRasterized;
     final firstFrameAt = Timeline.now;
+    _report({'firstFrame': true});
+    int? homeAt;
+    if (ready != null) {
+      await ready().timeout(_timeout);
+      final readyAt = Timeline.now;
+      WidgetsBinding.instance.scheduleFrame();
+      homeAt = await bench._firstFrameAfter(readyAt, 'home');
+      _report({
+        'metric': 'startup.ready',
+        'ms': (homeAt - firstFrameAt) / 1000,
+      });
+    }
     await Future<void>.delayed(_settle);
 
     for (final phase in await bench.run(interact: false)) {
@@ -114,8 +132,10 @@ Future<void> runShipflowBench({
 
     // Reported late, but the visits above waited for frames to arrive.
     final first = bench.frames.firstOrNull;
-    registerExtension('ext.shipflow.run', (_, _) async {
+    final disposables = _Disposables();
+    registerExtension('ext.shipflow.run', (_, parameters) async {
       try {
+        if (parameters['track'] == 'true') disposables.start();
         bench.frames.clear();
         return ServiceExtensionResponse.result(
           jsonEncode({
@@ -125,10 +145,12 @@ Future<void> runShipflowBench({
                 'main': mainAt,
                 'build': first.timestampInMicroseconds(FramePhase.buildStart),
                 'shown': first.timestampInMicroseconds(FramePhase.rasterFinish),
+                'ready': ?homeAt,
               },
             'refreshRate':
                 PlatformDispatcher.instance.displays.first.refreshRate,
             'phases': await bench.run(interact: true),
+            'undisposed': disposables.report(),
             'frames': [
               for (final frame in bench.frames)
                 {
@@ -164,6 +186,53 @@ Future<WidgetsBinding> _bindingOf(Future<void> started) async {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
   }
+}
+
+/// Counts controllers and notifiers that were created but not disposed, by the
+/// line that created them. Flutter only announces them in debug builds.
+class _Disposables {
+  final _createdAt = Expando<String>();
+  final _alive = <String, int>{};
+  bool _started = false;
+
+  void start() {
+    if (_started || !kFlutterMemoryAllocationsEnabled) return;
+    _started = true;
+    FlutterMemoryAllocations.instance.addListener(_onEvent);
+  }
+
+  void _onEvent(ObjectEvent event) {
+    final object = event.object;
+    if (object is! ChangeNotifier && object is! Animation) return;
+    if (event is ObjectCreated) {
+      final frame = _outsideFlutter.firstMatch('${StackTrace.current}');
+      if (frame == null) return;
+      final site = '${object.runtimeType} ${frame[1]} ${frame[2]}';
+      _createdAt[object] = site;
+      _alive[site] = (_alive[site] ?? 0) + 1;
+    } else if (event is ObjectDisposed) {
+      final site = _createdAt[object];
+      if (site == null) return;
+      _createdAt[object] = null;
+      _alive[site] = _alive[site]! - 1;
+    }
+  }
+
+  static final _outsideFlutter = RegExp(
+    r'\((package:(?!flutter/|shipflow_bench/)[^:)]+):(\d+)',
+  );
+
+  List<Map<String, Object>> report() => [
+    for (final MapEntry(key: site, value: count) in _alive.entries)
+      if (count > 0)
+        if (site.split(' ') case [...final type, final url, final line])
+          {
+            'type': type.join(' '),
+            'url': url,
+            'line': int.parse(line),
+            'count': count,
+          },
+  ];
 }
 
 class _Bench {

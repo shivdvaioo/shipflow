@@ -115,6 +115,8 @@ List<StartupPhase> startupPhases({
     (name: 'Flutter engine', ms: (main - engineStart) / 1000),
     (name: mainPhase, ms: (build - main) / 1000),
     (name: 'First screen', ms: (shown - build) / 1000),
+    if (marks['ready'] case final int ready when ready > shown)
+      (name: 'Splash until home is ready', ms: (ready - shown) / 1000),
   ];
 }
 

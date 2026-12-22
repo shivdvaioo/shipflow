@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "shipflow": {
+      "command": "dart",
+      "args": ["pub", "global", "run", "shipflow_cli:shipflow", "mcp"]
+    }
+  }
+}

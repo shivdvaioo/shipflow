@@ -80,4 +80,65 @@ void main() {
     );
     expect(source.classNamed('Missing'), isNull);
   });
+
+  test('leaves streams to those who cancel them', () {
+    expect(
+      fixes("""
+  void initState() {
+    ref.listen(cart, (_, _) {});
+    subscriptions.add(stream.listen(print));
+    _sub = items.where((i) => i.isNew).listen(print);
+    Timer(second, close);
+  }
+  void dispose() { _sub.cancel(); }"""),
+      isEmpty,
+    );
+  });
+
+  test('scans an app without running it', () {
+    const source = AppSource({
+      'lib/a.dart': """
+final cache = <String, int>{};
+final limited = <String>[];
+void remember(String k) { cache[k] = 1; limited.add(k); limited.removeAt(0); }
+
+class _AState extends State<A> {
+  final _text = TextEditingController();
+  // shipflow:ignore
+  final _known = FocusNode();
+  final _scroll = ScrollController()..addListener(print);
+  Widget build(context) => Column(children: [
+    ListView.builder(shrinkWrap: true, itemBuilder: row),
+    ListView(shrinkWrap: true, children: []),
+  ]);
+}
+""",
+    });
+    expect(
+      [for (final i in source.scan()) (i.kind, i.at.line)],
+      [
+        ('not_disposed', 6),
+        ('not_disposed', 9),
+        ('shrink_wrap', 11),
+        ('growing', 1),
+      ],
+    );
+  });
+
+  test('finds fields and costly widgets', () {
+    const source = AppSource({
+      'lib/a.dart': """
+class Row extends StatefulWidget {}
+class _RowState extends State<Row> {
+  static final seen = <int>[];
+  Widget build(context) => Opacity(opacity: .5);
+}
+class Other { Widget build(context) => Opacity(opacity: .1); }
+""",
+    });
+    expect(source.fieldNamed('_RowState.seen')?.line, 3);
+    expect(source.usedIn(['Row'], RegExp(r'Opacity\('))?.line, 4);
+    expect(source.usedIn(['Unknown'], RegExp(r'Opacity\(')), isNull);
+    expect(source.at('package:x/a.dart', 3)?.code, contains('seen'));
+  });
 }

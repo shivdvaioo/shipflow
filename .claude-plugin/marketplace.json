@@ -1,0 +1,12 @@
+{
+  "name": "shipflow",
+  "description": "Performance and security tools for Flutter apps.",
+  "owner": { "name": "shivdvaioo", "url": "https://github.com/shivdvaioo" },
+  "plugins": [
+    {
+      "name": "shipflow",
+      "source": "./plugins/shipflow",
+      "description": "Find slow code, memory leaks and security problems in Flutter apps, and prove that a fix works."
+    }
+  ]
+}

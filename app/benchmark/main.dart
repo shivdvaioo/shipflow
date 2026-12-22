@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -21,12 +22,22 @@ void main() {
   void push(Route<void> route) => navigator.currentState!.push(route);
   void pop() => navigator.currentState!.pop();
 
+  final home = Completer<void>();
+
   runShipflowBench(
+    ready: _withFlaws ? () => home.future : null,
     start: () {
       if (_startupDelay > 0) {
         sleep(const Duration(milliseconds: _startupDelay));
       }
-      runApp(ShopApp(navigatorKey: navigator, cart: cart));
+      final shop = ShopApp(navigatorKey: navigator, cart: cart);
+      if (!_withFlaws) return runApp(shop);
+      // Like apps that show their own splash screen while they load.
+      runApp(const ColoredBox(color: Colors.teal));
+      Timer(const Duration(milliseconds: 500), () {
+        runApp(shop);
+        home.complete();
+      });
     },
     screens: [
       BenchScreen(

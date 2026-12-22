@@ -54,13 +54,15 @@ List<Finding> findProblems(
       ..._cpu(screen, source),
     ],
     ..._rebuilds(screen, source),
-    ..._rendering(screen),
+    ..._rendering(screen, source),
   ],
   if (profile.hasRealTimings) ...[
     ..._startup(profile, source),
     ..._lowEnd(profile, source),
   ],
   ..._leaks(profile.memory, source),
+  ..._growing(profile.memory, source),
+  ..._undisposed(profile.memory, source),
   ..._images(profile.images),
   ..._size(profile.size),
   ..._network(profile.requests),
@@ -229,7 +231,17 @@ Iterable<Finding> _lowEnd(Profile profile, AppSource source) sync* {
   }
 }
 
-Iterable<Finding> _rendering(ScreenProfile screen) sync* {
+/// Widgets that draw through an offscreen buffer.
+final _saveLayerWidgets = RegExp(
+  r'\b(?:Opacity|ShaderMask|BackdropFilter|ColorFiltered)\(|'
+  r'\bClip\.antiAliasWithSaveLayer\b',
+);
+
+Iterable<Finding> _rendering(ScreenProfile screen, AppSource source) sync* {
+  final widgets = [
+    for (final r in screen.rebuilds)
+      if (r.isApp) r.widget,
+  ];
   final frames = max(screen.tracedFrames, 1);
   if (screen.saveLayers >= 20 && screen.saveLayers / frames >= 1) {
     yield Finding(
@@ -238,6 +250,7 @@ Iterable<Finding> _rendering(ScreenProfile screen) sync* {
       'Offscreen layers in most frames on ${screen.name}',
       screen: screen.name,
       evidence: '${screen.saveLayers} saveLayer calls in $frames frames.',
+      source: source.usedIn(widgets, _saveLayerWidgets),
       advice:
           'Replace Opacity around images and text with a translucent color or '
           'FadeTransition, and Clip.antiAliasWithSaveLayer with hardEdge.',
@@ -252,6 +265,10 @@ Iterable<Finding> _rendering(ScreenProfile screen) sync* {
       screen: screen.name,
       evidence:
           '${i.count} intrinsic size passes in $frames frames, ${_ms(i.ms)}.',
+      source: source.usedIn(
+        widgets,
+        RegExp('\\b${i.name.replaceFirst('Render', '')}\\('),
+      ),
       advice:
           'Avoid IntrinsicHeight and IntrinsicWidth in lists and animations. '
           'Give the children a fixed size or write a custom layout.',
@@ -336,6 +353,39 @@ Iterable<Finding> _leaks(MemoryProfile memory, AppSource source) sync* {
           : proven != null
           ? cause.fix
           : 'Possible cause: ${cause.fix}',
+    );
+  }
+}
+
+Iterable<Finding> _growing(MemoryProfile memory, AppSource source) sync* {
+  for (final g in memory.growing) {
+    yield Finding(
+      'growing',
+      Severity.medium,
+      '${g.name} keeps growing',
+      source: source.fieldNamed(g.name),
+      evidence:
+          '${g.before} entries before and ${g.after} after ${memory.cycles} '
+          'visits to every screen.',
+      advice:
+          'It lives as long as the app. Limit its size, clear it when leaving '
+          'the screen, or keep it in an object that goes away.',
+    );
+  }
+}
+
+Iterable<Finding> _undisposed(MemoryProfile memory, AppSource source) sync* {
+  for (final u in memory.undisposed) {
+    final file = u.url.split('/').skip(1).join('/');
+    yield Finding(
+      'not_disposed',
+      Severity.medium,
+      '${u.type} is never disposed',
+      source: source.at(u.url, u.line),
+      evidence:
+          '${u.count} created at lib/$file:${u.line} in ${memory.cycles} '
+          'visits, none of them disposed.',
+      advice: 'Keep it in a field and call dispose() on it in dispose().',
     );
   }
 }

@@ -35,6 +35,21 @@ class McpServer {
 
   static const _tools = [
     {
+      'name': 'scan_code',
+      'description':
+          'Reads the Dart code for likely memory leaks and slow lists, with '
+          'line and fix. Takes seconds and needs no device.',
+      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}},
+    },
+    {
+      'name': 'check_security',
+      'description':
+          'Reviews code and Android and iOS settings against the OWASP Mobile '
+          'Top 10: secrets in the code, unencrypted storage and traffic, '
+          'signing and exported components. Takes seconds, needs no device.',
+      'inputSchema': {'type': 'object', 'properties': <String, dynamic>{}},
+    },
+    {
       'name': 'profile_app',
       'description':
           'Opens every screen listed in benchmark/main.dart in a profile build '
@@ -187,6 +202,10 @@ class McpServer {
 
     final build = buildArgs.isEmpty ? const <String>[] : ['--', ...buildArgs];
     switch (tool) {
+      case 'scan_code':
+        return ['scan'];
+      case 'check_security':
+        return ['security'];
       case 'profile_app':
         return [
           'profile', '--device=${text('device')}', //

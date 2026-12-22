@@ -20,6 +20,7 @@ import 'package:shipflow_cli/src/profile/source.dart';
 import 'package:shipflow_cli/src/profile/target.dart';
 import 'package:shipflow_cli/src/release.dart';
 import 'package:shipflow_cli/src/result.dart';
+import 'package:shipflow_cli/src/security.dart';
 
 /// Exit codes: 0 passed, 1 a gate failed, 2 the tool could not do its job.
 Future<void> main(List<String> args) async {
@@ -35,6 +36,8 @@ Future<void> main(List<String> args) async {
         ..addCommand(McpCommand())
         ..addCommand(ProfileCommand())
         ..addCommand(RecordCommand())
+        ..addCommand(ScanCommand())
+        ..addCommand(SecurityCommand())
         ..addCommand(InitCommand())
         ..addCommand(CoverageCommand())
         ..addCommand(HistoryCommand())
@@ -399,6 +402,13 @@ class ProfileCommand extends Command<int> {
         defaultsTo: 'benchmark/main.dart',
         help: 'Entry point to build. Arguments after -- go to `flutter run`.',
       )
+      ..addFlag(
+        'debug',
+        negatable: false,
+        help:
+            'Use a debug build. It also finds controllers that are never\n'
+            'disposed, but its timings mean nothing and are left out.',
+      )
       ..addSeparator('Options:')
       ..addMultiOption(
         'app-package',
@@ -484,8 +494,10 @@ class ProfileCommand extends Command<int> {
         deviceId: device,
         target: options.option('target')!,
         buildArgs: options.rest,
+        debug: options.flag('debug'),
       );
     }
+    if (options.flag('debug')) usageException('--debug needs --device.');
     if (apk == null || package == null) {
       usageException('Pass --apk and --package, or --device.');
     }
@@ -656,6 +668,187 @@ class RecordCommand extends Command<int> {
       );
     }
     return 0;
+  }
+}
+
+class ScanCommand extends Command<int> {
+  ScanCommand() {
+    argParser.addFlag(
+      'strict',
+      negatable: false,
+      help: 'Exit with 1 if anything is found.',
+    );
+  }
+
+  @override
+  final name = 'scan';
+  @override
+  final description =
+      'Read the code of the app in this folder for likely leaks and slow '
+      'lists. Needs no device and no build.';
+
+  @override
+  Future<int> run() async {
+    final source = AppSource.read(Directory.current);
+    if (source.files.isEmpty) usageException('No Dart files in lib/.');
+    final issues = source.scan();
+    for (final (:kind, :at, :fix) in issues) {
+      stdout.writeln('${at.file}:${at.line}  $kind\n  ${at.code}\n  $fix\n');
+    }
+    stdout.writeln(
+      '${issues.length} possible problems in ${source.files.length} files.'
+      '${issues.isEmpty ? '' : ' Silence one with // shipflow:ignore.'}',
+    );
+    return argResults!.flag('strict') && issues.isNotEmpty ? 1 : 0;
+  }
+}
+
+class SecurityCommand extends Command<int> {
+  SecurityCommand() {
+    argParser
+      ..addFlag(
+        'fix',
+        negatable: false,
+        help: 'Go through the fixes ShipFlow can make, asking before each.',
+      )
+      ..addFlag(
+        'online',
+        negatable: false,
+        help:
+            'Look up known vulnerabilities of your pub.dev packages. Sends\n'
+            'their names and versions to osv.dev, and nothing else.',
+      )
+      ..addOption(
+        'fail-on',
+        allowed: ['high', 'medium', 'low'],
+        help: 'Exit with 1 if there is an issue of this risk or higher.',
+      )
+      ..addMultiOption('ignore', help: 'Ids to hide, e.g. not_obfuscated.')
+      ..addOption('out', defaultsTo: 'security', help: 'Output directory.');
+  }
+
+  @override
+  final name = 'security';
+  @override
+  final description =
+      'Review the code and settings of the app in this folder against the '
+      'OWASP Mobile Top 10. Needs no device and no build.';
+
+  @override
+  Future<int> run() async {
+    final options = argResults!;
+    final app = _pubspecName();
+    final files = readProject(Directory.current);
+    final ignored = options.multiOption('ignore');
+    final issues = [
+      if (options.flag('online'))
+        ...await knownVulnerabilities(
+          publicPackages(files['pubspec.lock'] ?? ''),
+        ),
+      ...reviewSecurity(files, tracked: await _trackedFiles()),
+    ]..removeWhere((i) => ignored.contains(i.id));
+
+    final out = Directory(options.option('out')!)..createSync(recursive: true);
+    final page = File('${out.path}/report.html')
+      ..writeAsStringSync(securityHtml(issues, app: app));
+    final markdown = securityMarkdown(issues);
+    File('${out.path}/summary.md').writeAsStringSync(markdown);
+    File(
+      '${out.path}/security.json',
+    ).writeAsStringSync(jsonEncode([for (final i in issues) i.toJson()]));
+    stdout
+      ..writeln(markdown)
+      ..writeln('Report: ${page.absolute.path}')
+      ..writeln(
+        'This reads code and settings. It does not replace a penetration test.',
+      );
+
+    final interactive = stdin.hasTerminal && stdout.hasTerminal;
+    if (options.flag('fix') && !interactive) {
+      usageException('--fix asks questions, so it needs a terminal.');
+    }
+    if (interactive && Platform.environment['CI'] == null) {
+      await _offerFixes(issues, ask: options.flag('fix'));
+    }
+    final limit = options.option('fail-on');
+    if (limit == null) return 0;
+    final level = Risk.values.byName(limit).index;
+    return issues.any((i) => i.risk.index <= level) ? 1 : 0;
+  }
+
+  static Future<Set<String>> _trackedFiles() async {
+    try {
+      final result = await Process.run('git', ['ls-files', '-z']);
+      if (result.exitCode != 0) return const {};
+      return {...(result.stdout as String).split('\u0000')}..remove('');
+    } on ProcessException {
+      return const {}; // No git here.
+    }
+  }
+
+  static bool _yes(String question) {
+    stdout.write('$question [y/N] ');
+    return const {
+      'y',
+      'yes',
+    }.contains(stdin.readLineSync()?.trim().toLowerCase());
+  }
+
+  static Future<void> _offerFixes(
+    List<SecurityIssue> issues, {
+    required bool ask,
+  }) async {
+    final edits = [
+      for (final i in issues)
+        if (i.edit != null) i,
+    ];
+    final store = File('lib/secure_store.dart');
+    final needsStore =
+        issues.any((i) => i.id == 'insecure_storage') && !store.existsSync();
+    final count = edits.length + (needsStore ? 1 : 0);
+    if (count == 0) return;
+    if (!ask && !_yes('\nShipFlow can help with $count of these. See them?')) {
+      return;
+    }
+    for (final issue in edits) {
+      final (:file, :before, :after, :note) = issue.edit!;
+      stdout.writeln(
+        '\n${issue.title}\n  $file\n  - $before\n  + $after\n  $note',
+      );
+      if (!_yes('Change it?')) continue;
+      final target = File(file);
+      final text = target.readAsStringSync();
+      // Only when it is clear which place is meant.
+      if (before.allMatches(text).length != 1) {
+        stdout.writeln('Left alone: please change $file by hand.');
+        continue;
+      }
+      target.writeAsStringSync(text.replaceFirst(before, after));
+      stdout.writeln('Changed $file.');
+    }
+    if (needsStore) {
+      stdout.writeln(
+        '\nEncrypted storage\n'
+        '  Adds the package flutter_secure_storage and lib/secure_store.dart,\n'
+        '  a small class to use instead of SharedPreferences for secrets.',
+      );
+      if (_yes('Add them?')) {
+        final result = await Process.run('flutter', [
+          'pub', 'add', 'flutter_secure_storage', //
+        ]);
+        if (result.exitCode != 0) {
+          stderr.writeln('${result.stdout}${result.stderr}');
+          return;
+        }
+        store.writeAsStringSync(secureStoreCode);
+        stdout.writeln(
+          'Added. Now replace the setString calls listed above with\n'
+          "SecureStore().write(...), and remove the old values with "
+          'prefs.remove(...).',
+        );
+      }
+    }
+    stdout.writeln('\nCheck the changes with git diff, then test the app.');
   }
 }
 

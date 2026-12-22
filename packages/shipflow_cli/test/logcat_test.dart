@@ -53,4 +53,16 @@ void main() {
     expect(parseAndroidDuration('1m2s3ms'), 62003);
     expect(() => parseAndroidDuration('fast'), throwsFormatException);
   });
+
+  test('times the start itself before Android 10', () {
+    final launch = parse("""
+     1000.000  1  1 I shipflow: launch-2-end
+     1000.250  5  5 I ActivityManager: START u0 {cmp=com.example.app/.MainActivity} from uid 2000
+     1001.500  9  9 I flutter : SHIPFLOW {"firstFrame":true}
+     1002.000  9  9 I flutter : SHIPFLOW {"metric":"startup.ready","ms":400.0}
+     1003.000  9  9 I flutter : SHIPFLOW {"done":true}
+""");
+    expect(launch.metrics, {'startup': 1250, 'startup.ready': 1650});
+    expect(launch.complete, isTrue);
+  });
 }

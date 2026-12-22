@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'shop.dart';
@@ -21,9 +23,13 @@ class _FlawedScreenState extends State<FlawedScreen>
     duration: const Duration(seconds: 1),
   )..repeat();
 
+  // Flaw: gets longer with every visit.
+  static final visits = <DateTime>[];
+
   @override
   void initState() {
     super.initState();
+    visits.add(DateTime.now());
     // Flaw: never removed, so the cart keeps every visited screen alive.
     widget.cart.addListener(_onCartChanged);
     // Flaw: rebuilds the whole screen for one small animation.
@@ -49,6 +55,9 @@ class _FlawedScreenState extends State<FlawedScreen>
       children: [
         for (var i = 0; i < 8; i++)
           FlawedPrice(seed: i, indent: 16 * _spin.value),
+        const FlawedClock(),
+        const FlawedFeed(),
+        const FlawedNote(),
       ],
     ),
   );
@@ -67,8 +76,76 @@ class FlawedPrice extends StatelessWidget {
         child: ListTile(
           contentPadding: EdgeInsets.only(left: indent),
           title: Text('Cheapest: ${cheapestOf(seed)}'),
+          // Flaw: overlapping content in Opacity needs an offscreen buffer.
+          trailing: Opacity(
+            opacity: 0.5,
+            child: Stack(children: [const Icon(Icons.sell), Text('$seed')]),
+          ),
         ),
       );
+}
+
+class FlawedClock extends StatefulWidget {
+  const FlawedClock({super.key});
+
+  @override
+  State<FlawedClock> createState() => _FlawedClockState();
+}
+
+class _FlawedClockState extends State<FlawedClock> {
+  // ignore: unused_field
+  late final Timer _tick;
+  int seconds = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Flaw: never cancelled.
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => seconds++);
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Clock');
+}
+
+final _orders = StreamController<int>.broadcast();
+
+class FlawedFeed extends StatefulWidget {
+  const FlawedFeed({super.key});
+
+  @override
+  State<FlawedFeed> createState() => _FlawedFeedState();
+}
+
+class _FlawedFeedState extends State<FlawedFeed> {
+  // ignore: unused_field, cancel_subscriptions
+  late final StreamSubscription<int> _newOrders;
+  int count = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    // Flaw: never cancelled.
+    _newOrders = _orders.stream.listen((order) => count += order);
+  }
+
+  @override
+  Widget build(BuildContext context) => const Text('Feed');
+}
+
+class FlawedNote extends StatefulWidget {
+  const FlawedNote({super.key});
+
+  @override
+  State<FlawedNote> createState() => _FlawedNoteState();
+}
+
+class _FlawedNoteState extends State<FlawedNote> {
+  // Flaw: never disposed.
+  final _note = TextEditingController(text: 'Note');
+
+  @override
+  Widget build(BuildContext context) => Text(_note.text);
 }
 
 /// Flaw: sorts the catalogue many times over, on every build.
