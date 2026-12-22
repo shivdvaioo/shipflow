@@ -146,11 +146,10 @@ class Device {
     final marker = 'shipflow-launch-${_launchId++}-end';
     await shell(['am', 'force-stop', package]);
     await shell(['log', '-t', 'shipflow', marker]);
-    await shell(
-      ['am', 'start', '-W', '-n', activity, ...extras],
-      retry: false,
-      limit: timeout + answerLimit,
-    );
+    // Without -W, which sometimes never returns. The times come from the log.
+    await shell(['am', 'start', '-n', activity, ...extras], retry: false);
+    // Reading the log keeps the device busy, so leave it alone while it starts.
+    await Future<void>.delayed(const Duration(seconds: 2));
 
     final deadline = DateTime.now().add(timeout);
     LaunchLog? log;
@@ -168,13 +167,16 @@ class Device {
       if (log.complete) return log;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    if (log == null || log.isEmpty) {
+      throw DeviceTimeout(
+        'The app reported nothing within ${timeout.inSeconds}s. '
+        'Is the APK a profile build of a shipflow_bench target?',
+      );
+    }
     throw DeviceException(
-      log == null || log.isEmpty
-          ? 'the app reported nothing within ${timeout.inSeconds}s. '
-                'Is the APK a profile build of a shipflow_bench target?'
-          : 'the app did not finish within ${timeout.inSeconds}s. Got '
-                '${[...log.metrics.keys, if (log.done) 'done'].join(', ')}. '
-                'Pass a longer --timeout if the device is slow.',
+      'the app did not finish within ${timeout.inSeconds}s. Got '
+      '${[...log.metrics.keys, if (log.done) 'done'].join(', ')}. '
+      'Pass a longer --timeout if the device is slow.',
     );
   }
 
