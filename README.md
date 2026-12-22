@@ -110,3 +110,7 @@ out there instead of printing misleading numbers. Battery use is not measured.
 - [`plugins/shipflow`](plugins/shipflow): plugin for Claude Code
 - [`app`](app): sample shop that the pipeline runs on
 - [Architecture](docs/ARCHITECTURE.md) and the original [requirements](docs/PRD.md)
+
+## License
+
+[MIT](LICENSE)
