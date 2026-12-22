@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:shipflow_cli/src/bench.dart';
 import 'package:shipflow_cli/src/compare.dart';
@@ -38,8 +39,26 @@ Future<void> main(List<String> args) async {
   }
 }
 
+void _addDeviceOptions(ArgParser parser) => parser
+  ..addOption(
+    'timeout',
+    defaultsTo: '60',
+    help: 'Seconds one launch may take, including all screens.',
+  )
+  ..addFlag(
+    'replace-app',
+    negatable: false,
+    help: 'Allow removing the installed app and its data from a real device.',
+  );
+
+Device _device(ArgResults options) => Device(
+  timeout: Duration(seconds: int.parse(options.option('timeout')!)),
+  replaceApp: options.flag('replace-app'),
+);
+
 class BenchCommand extends Command<int> {
   BenchCommand() {
+    _addDeviceOptions(argParser);
     argParser
       ..addOption('head', mandatory: true, help: 'Profile APK under test.')
       ..addOption('base', help: 'Profile APK to compare with.')
@@ -58,7 +77,7 @@ class BenchCommand extends Command<int> {
   Future<int> run() async {
     final options = argResults!;
     final result = await BenchRunner(
-      Device(),
+      _device(options),
       package: options.option('package')!,
       rounds: int.parse(options.option('rounds')!),
       launches: int.parse(options.option('launches')!),
@@ -112,6 +131,7 @@ class CompareCommand extends Command<int> {
 
 class ProfileCommand extends Command<int> {
   ProfileCommand() {
+    _addDeviceOptions(argParser);
     argParser
       ..addOption('apk', mandatory: true, help: 'Profile APK to inspect.')
       ..addOption('package', mandatory: true, help: 'Android application id.')
@@ -120,6 +140,15 @@ class ProfileCommand extends Command<int> {
         help:
             'Dart packages that are your code.\n'
             '(defaults to the name in ./pubspec.yaml)',
+      )
+      ..addMultiOption(
+        'fail-on',
+        help: 'Exit with 1 if these kinds are found, e.g. leak,jank.',
+      )
+      ..addMultiOption(
+        'ignore',
+        splitCommas: false,
+        help: 'Hide known findings: "kind" or "kind:part of the title".',
       )
       ..addMultiOption(
         'expect',
@@ -141,12 +170,15 @@ class ProfileCommand extends Command<int> {
     final out = Directory(options.option('out')!)..createSync(recursive: true);
     final appPackages = options.multiOption('app-package').toSet();
     final profile = await ProfileCollector(
-      Device(),
+      _device(options),
       package: options.option('package')!,
       appPackages: appPackages.isEmpty ? {_pubspecName()} : appPackages,
     ).collect(options.option('apk')!, tracePath: '${out.path}/trace.pftrace');
 
-    final findings = findProblems(profile);
+    final findings = withoutIgnored(
+      findProblems(profile),
+      options.multiOption('ignore'),
+    );
     final json = {
       ...profile.toJson(),
       'findings': [for (final f in findings) f.toJson()],
@@ -160,11 +192,18 @@ class ProfileCommand extends Command<int> {
       ..writeln('Report: ${File('${out.path}/report.html').absolute.path}')
       ..writeln('Trace:  open ${out.path}/trace.pftrace in ui.perfetto.dev');
 
-    final missing = options.multiOption('expect').toSet().difference({
-      for (final f in findings) f.kind,
-    });
+    final found = {for (final f in findings) f.kind};
+    final missing = options.multiOption('expect').toSet().difference(found);
     if (missing.isNotEmpty) {
       stderr.writeln('Expected findings are missing: ${missing.join(', ')}');
+      return 1;
+    }
+    final forbidden = options
+        .multiOption('fail-on')
+        .toSet()
+        .intersection(found);
+    if (forbidden.isNotEmpty) {
+      stderr.writeln('Failing because of: ${forbidden.join(', ')}');
       return 1;
     }
     return 0;

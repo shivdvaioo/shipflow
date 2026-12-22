@@ -1,12 +1,12 @@
 default_platform(:android)
 
 platform :android do
-  desc "Upload the app bundle built by Flutter to the Play internal track"
+  desc "Upload the app bundle built by Flutter to Google Play"
   lane :beta do
     upload_to_play_store(
       package_name: ENV.fetch("APPLICATION_ID"),
-      aab: "../build/app/outputs/bundle/release/app-release.aab",
-      track: "internal",
+      aab: ENV.fetch("AAB"),
+      track: ENV.fetch("PLAY_TRACK", "internal"),
       json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
       skip_upload_metadata: true,
       skip_upload_images: true,

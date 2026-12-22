@@ -128,6 +128,34 @@ String functionName(Object? function) => switch (function) {
   return (rebuilds: rebuilds, frames: starts.length);
 }
 
+/// Milliseconds inside [window] spent collecting garbage.
+double analyzeGc(List<Map<String, dynamic>> events, Window window) {
+  // Top-level collection events; the others are phases nested inside them.
+  const roots = {
+    'CollectNewGeneration',
+    'CollectOldGeneration',
+    'EvacuateNewGeneration',
+    'StartConcurrentMark',
+  };
+  final started = <(Object?, Object?), int>{};
+  var micros = 0;
+  for (final event in events) {
+    if (!roots.contains(event['name'])) continue;
+    final at = event['ts'] as int;
+    if (at < window.from || at > window.to) continue;
+    final key = (event['tid'], event['name']);
+    switch (event['ph']) {
+      case 'X':
+        micros += event['dur'] as int? ?? 0;
+      case 'B':
+        started[key] = at;
+      case 'E':
+        micros += at - (started.remove(key) ?? at);
+    }
+  }
+  return micros / 1000;
+}
+
 /// Classes with more live instances in [after] than in [before].
 List<Growth> analyzeGrowth(
   AllocationProfile before,

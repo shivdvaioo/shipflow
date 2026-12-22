@@ -127,6 +127,17 @@ void main() {
     ]);
   });
 
+  test('adds up garbage collection in both event styles', () {
+    final events = [
+      {'name': 'CollectNewGeneration', 'ph': 'X', 'ts': 10, 'dur': 2000},
+      {'name': 'CollectOldGeneration', 'ph': 'B', 'ts': 20, 'tid': 1},
+      {'name': 'Mark', 'ph': 'X', 'ts': 21, 'dur': 500},
+      {'name': 'CollectOldGeneration', 'ph': 'E', 'ts': 1020, 'tid': 1},
+      {'name': 'CollectNewGeneration', 'ph': 'X', 'ts': 9000, 'dur': 2000},
+    ];
+    expect(analyzeGc(events, (from: 0, to: 5000)), 3);
+  });
+
   test('growth lists only classes with more instances', () {
     AllocationProfile heapOf(int state) => AllocationProfile(
       members: [
@@ -194,6 +205,23 @@ void main() {
         findProblems(profile(cart: cart)).single.title,
         startsWith('Tile'),
       );
+    });
+
+    test('can be ignored by kind and title', () {
+      final leaks = findProblems(
+        profile(
+          growth: [
+            (type: 'ImageCache', isApp: true, instances: 5, bytes: 1),
+            (type: 'CartState', isApp: true, instances: 5, bytes: 1),
+          ],
+        ),
+      );
+      expect(
+        withoutIgnored(leaks, ['leak:ImageCache']).single.title,
+        startsWith('CartState'),
+      );
+      expect(withoutIgnored(leaks, ['leak']), isEmpty);
+      expect(withoutIgnored(leaks, ['jank']), hasLength(2));
     });
 
     test('leaks need one instance per visit', () {

@@ -197,6 +197,17 @@ Iterable<Finding> _network(List<HttpCall> requests) sync* {
 
 String _ms(double v) => '${v.toStringAsFixed(1)} ms';
 
+/// Drops findings matching one of [rules], each `kind` or `kind:text`, where
+/// text is part of the title.
+List<Finding> withoutIgnored(List<Finding> findings, List<String> rules) => [
+  for (final f in findings)
+    if (!rules.any((rule) {
+      final [kind, ...text] = rule.split(':');
+      return kind == f.kind && f.title.contains(text.join(':'));
+    }))
+      f,
+];
+
 /// Short version for a pull request comment.
 String findingsMarkdown(List<Finding> findings) {
   if (findings.isEmpty) return '### 🔍 Profiler found nothing to fix\n';

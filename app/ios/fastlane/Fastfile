@@ -31,7 +31,7 @@ platform :ios do
     # `flutter build ios --config-only` has already set version and target.
     build_app(
       workspace: "Runner.xcworkspace",
-      scheme: "Runner",
+      scheme: ENV.fetch("IOS_SCHEME", "Runner"),
       export_method: "app-store",
       export_options: { provisioningProfiles: { bundle_id => profile } }
     )

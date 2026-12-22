@@ -29,6 +29,15 @@ void main() {
     expect(launch.complete, isTrue);
   });
 
+  test('ignores later reports and lookalike output', () {
+    final launch = parse(
+      '${log}I/ActivityTaskManager( 5): '
+      'Fully drawn com.example.app/.MainActivity: +9s\n'
+      'I/flutter ( 201): SHIPFLOW is great',
+    );
+    expect(launch.metrics['startup'], 1204);
+  });
+
   test('surfaces app errors', () {
     final launch = parse('${log}I/flutter ( 1): SHIPFLOW {"error":"boom"}');
     expect(launch.error, 'boom');

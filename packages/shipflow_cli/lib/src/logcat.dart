@@ -24,15 +24,19 @@ class LaunchLog {
     for (final line in const LineSplitter().convert(logcat.substring(start))) {
       final drawn = _fullyDrawn.firstMatch(line);
       if (drawn != null && drawn[1] == package) {
-        metrics['startup'] = parseAndroidDuration(drawn[2]!);
+        // Later reports come from the app itself, not from the first frame.
+        metrics.putIfAbsent('startup', () => parseAndroidDuration(drawn[2]!));
       }
       final service = _vmService.firstMatch(line);
       if (service != null) vmService = Uri.parse(service[1]!);
       final at = line.indexOf(benchPrefix);
       if (at < 0) continue;
-      final event =
-          jsonDecode(line.substring(at + benchPrefix.length))
-              as Map<String, dynamic>;
+      final Object? event;
+      try {
+        event = jsonDecode(line.substring(at + benchPrefix.length));
+      } on FormatException {
+        continue; // The app printed something that merely looks like ours.
+      }
       switch (event) {
         case {'metric': final String name, 'ms': final num ms}:
           metrics[name] = ms.toDouble();

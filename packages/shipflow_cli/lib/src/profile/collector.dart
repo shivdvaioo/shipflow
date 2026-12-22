@@ -167,6 +167,7 @@ class ProfileCollector {
               ], appPackages: appPackages),
               rebuilds: traced.rebuilds,
               tracedFrames: traced.frames,
+              gcMs: analyzeGc(events, tracedRun.window(p)),
             );
           }(),
       ],

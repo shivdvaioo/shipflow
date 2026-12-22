@@ -1,99 +1,101 @@
-# ShipFlow: Architecture
+# Architecture
 
-## Overview
-
-```
- Pull request                                 Git tag v1.2.3
-      |                                              |
-      v                                              v
-+-------------------- pr.yml -----------+   +----------- release.yml -----------+
-| 1. analyze + unit tests (ubuntu)      |   | 1. derive version from tag        |
-| 2. integration tests (Android emu)    |   | 2. android job (ubuntu)           |
-| 3. startup benchmark (profile mode)   |   |      fastlane android beta        |
-| 4. compare vs baseline -> gate        |   | 3. ios job (macos)                |
-| 5. comment results on PR              |   |      fastlane ios beta            |
-+---------------------------------------+   | 4. changelog + GitHub Release     |
-                                            +-----------------------------------+
-        main branch merge -> baseline.yml updates perf/baseline.json
-```
-
-## Repository layout
-
-```
-shipflow/
-  app/                         sample Flutter app
-    lib/
-    integration_test/
-      app_test.dart            user-journey tests
-      startup_perf_test.dart   benchmark driver
-    test_driver/
-      perf_driver.dart         writes timeline summary JSON
-  perf/
-    baseline.json              committed baseline per screen
-    compare.dart               reads result + baseline, exits non-zero on regression
-  android/fastlane/Fastfile
-  ios/fastlane/Fastfile
-  .github/workflows/
-    pr.yml
-    release.yml
-    baseline.yml
-  docs/
+```mermaid
+flowchart LR
+  subgraph PR[Pull request]
+    direction TB
+    T[Analyze, unit tests,<br>coverage] ~~~ I[Integration tests<br>on an emulator]
+    BH[Build head APK] --> B
+    BB[Build base APK] --> B
+    B[shipflow bench<br>base and head take turns] --> P[shipflow profile<br>head only]
+    P --> G{shipflow compare}
+    G --> C[Comment and<br>HTML report]
+  end
+  PR -->|merge| M[main: append medians to<br>the perf-data branch]
+  M -->|tag v1.2.3| R[Build, sign, checksum,<br>release notes]
+  R --> GH[GitHub release]
+  R -.->|with secrets| S[Play internal track<br>and TestFlight]
 ```
 
-## Components
+## Parts
 
-### 1. PR workflow (`pr.yml`)
-- **analyze-test job** (ubuntu): `flutter pub get`, `flutter analyze`, `flutter test --coverage`. Cache pub and Gradle.
-- **integration job** (ubuntu + KVM): boots an Android emulator via `reactivecircus/android-emulator-runner`, runs `flutter test integration_test/app_test.dart`.
-- **perf job**: same emulator, runs the benchmark (below) 5 times, takes the median, runs `compare.dart`, posts a markdown table as a PR comment.
+| Path | What it is |
+|---|---|
+| `packages/shipflow_cli` | The `shipflow` command: bench, compare, profile, coverage, history, version, changelog |
+| `packages/shipflow_bench` | Small in-app helper that opens each screen and reports timings |
+| `.github/workflows/flutter-quality.yml` | Reusable workflow that other repositories call |
+| `.github/workflows/release.yml` | Tag to signed release |
+| `.github/workflows/self-test.yml` | Weekly proof that the gate and the profiler still catch planted problems |
+| `app` | Sample shop the pipeline runs on |
 
-### 2. Startup benchmark
-- Uses `integration_test` with `IntegrationTestWidgetsFlutterBinding` and `traceAction` / `watchPerformance` to record a timeline in **profile mode** (`flutter drive --profile`).
-- Measures per screen: time from navigation start to first frame rendered, plus average and worst frame build time.
-- App startup: time to first frame from process launch (from `flutter run --trace-startup --profile`, which writes `start_up_info.json`).
-- Output: `perf/result.json`:
-  ```json
-  { "app_startup_ms": 812, "screens": { "home": 143, "detail": 96, "cart": 121 } }
-  ```
+## How the gate decides
 
-### 3. Perf gate (`perf/compare.dart`)
-- Inputs: `result.json`, `baseline.json`, threshold (default 12%).
-- For each metric: `delta = (result - baseline) / baseline`.
-- Exit code 1 if any metric exceeds threshold; prints a table either way.
-- `baseline.yml` reruns the benchmark on merge to main and commits the new baseline.
+The usual approach stores a baseline in git and compares new results with it.
+Two CI runs land on different machines, though, and that difference is easily
+larger than the regression you are looking for.
 
-### 4. Release workflow (`release.yml`)
-- Trigger: tag matching `v*.*.*`.
-- Version: `versionName` from tag, `versionCode`/build number from `github.run_number`.
-- **Android**: decode keystore from secret (base64) -> `fastlane android beta` -> `flutter build appbundle` -> `upload_to_play_store(track: 'internal')` with a service-account JSON secret.
-- **iOS** (macOS runner): App Store Connect API key secret -> `fastlane match` (readonly) or automatic signing with API key -> `flutter build ipa` -> `upload_to_testflight`.
-- Changelog: `git log <prev-tag>..HEAD --pretty` grouped by conventional-commit type; attached to a GitHub Release.
+ShipFlow measures both builds in one job, on one emulator, taking turns: base
+head, head base, base head, head base. Slow drift of the machine then affects
+both builds equally. Each turn reinstalls the app, compiles it ahead of time,
+discards one warm-up launch and records five cold starts.
 
-## Secrets
-| Secret | Used by |
-|--------|---------|
-| `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` | Android signing |
-| `PLAY_SERVICE_ACCOUNT_JSON` | Play upload |
-| `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` | TestFlight upload |
-| `MATCH_PASSWORD`, `MATCH_GIT_TOKEN` | iOS signing (if using match) |
+- **Startup** is Android's own "Fully drawn" time, which Flutter reports with
+  its first frame.
+- **Screens** are timed inside the app, from the navigation call until the
+  first frame containing the new route has been rasterized.
+- **App size** is the size of the APK.
 
-## Key decisions
-- **Fastlane over raw scripts**: store upload and signing are solved problems there; the interesting part of this project is the perf gate.
-- **Median of 5 on emulator**: real devices would be more accurate but need a device farm; document this limitation honestly in the README.
-- **Baseline in git**: simple, reviewable, and the history shows performance over time.
-- **iOS only on tags**: keeps macOS runner cost low.
+A timing fails the build only if all three hold:
 
-## Build steps
-1. Sample app + integration tests locally.
-2. `pr.yml` analyze/test job.
-3. Emulator integration job.
-4. Benchmark + `compare.dart` locally, then in CI.
-5. PR comment + gate; open a demo PR with a deliberate regression and screenshot the failure.
-6. Android Fastlane lane + `release.yml`.
-7. iOS lane (when an Apple developer account is available).
-8. README, diagram, screenshots.
+1. the median is more than 12% slower;
+2. the difference is at least 10 ms, because 12% of a very fast screen is
+   below what an emulator can resolve;
+3. the 95% bootstrap interval of the change excludes zero.
 
-## Verify before relying on
-Action versions, Fastlane action names and Flutter perf APIs change between
-releases. Check the current docs for `integration_test` performance profiling
-and for the emulator runner action when you start.
+If only the first two hold, the row is marked as noisy and passes.
+
+The samples of one turn are not fully independent, so the interval is somewhat
+too narrow. The 12% margin is there to absorb that.
+
+## How the profiler works
+
+`shipflow profile` starts a profile build, connects to its Dart VM service
+through `adb forward`, and asks the in-app helper to visit every screen. It
+makes three passes, because the measurements disturb each other:
+
+1. **CPU and frames**, three visits. Reads the sampling profiler per screen and
+   the engine's frame timings.
+2. **Widget builds**, one visit with Flutter's build tracing on. Tracing makes
+   builds slower, so no timing is taken from this pass. The raw trace is saved
+   for [ui.perfetto.dev](https://ui.perfetto.dev).
+3. **Memory**, two heap snapshots after forced garbage collections with five
+   visits in between. A class that gains an instance per visit is reported as a
+   leak.
+
+CPU samples, frame timings and trace events share one clock, which is how they
+are assigned to screens. Each CPU sample is charged to the innermost function
+from your own packages, so a slow `List.sort` shows up under the function that
+called it.
+
+The rules behind "What to fix" are plain thresholds in
+[`findings.dart`](../packages/shipflow_cli/lib/src/profile/findings.dart).
+
+## Decisions
+
+- **Plain `adb` instead of `flutter drive`.** Drive rebuilds and attaches a
+  debugger. Prebuilt APKs make it possible to alternate builds and to launch
+  them the way a user does.
+- **History is a record, not a gate.** Medians from main go to the `perf-data`
+  branch with a trend chart. They come from different machines, so they show
+  long-term direction only.
+- **Actions are pinned to commits**, and release builds do not restore caches
+  that other workflows can write to.
+- **iOS builds only on tags**, because macOS runners are expensive.
+
+## Limits
+
+- Emulators rasterize in software. Raster jank is therefore reported only on
+  real devices, and absolute times are not what users see.
+- There is no battery or thermal profiling.
+- Profiling covers Android. iOS is release-only.
+- Network calls are captured from `dart:io`, not from native plugins.

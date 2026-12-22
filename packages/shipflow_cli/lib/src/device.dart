@@ -11,13 +11,21 @@ class DeviceException implements Exception {
 
 /// The connected Android device, driven through `adb`.
 class Device {
-  Device({this.adbPath = 'adb', this.timeout = const Duration(seconds: 60)});
+  Device({
+    this.adbPath = 'adb',
+    this.timeout = const Duration(seconds: 60),
+    this.replaceApp = false,
+  });
 
   final String adbPath;
 
   /// How long an app may take to finish its benchmark run.
   final Duration timeout;
+
+  /// Allows wiping an installed copy of the app from a physical device.
+  final bool replaceApp;
   int _launchId = 0;
+  bool _prepared = false;
 
   Future<String> adb(List<String> args, {bool allowFailure = false}) async {
     final result = await Process.run(adbPath, args);
@@ -33,6 +41,7 @@ class Device {
 
   /// Replaces [package] with [apk]; returns its launcher activity.
   Future<String> install(String apk, String package) async {
+    if (!_prepared) await _prepare(package);
     // Builds may be signed with different debug keys, so replace fully.
     await adb(['uninstall', package], allowFailure: true);
     await adb(['install', '-g', apk]);
@@ -46,6 +55,24 @@ class Device {
       throw DeviceException('no launcher activity found for $package');
     }
     return activity;
+  }
+
+  Future<void> _prepare(String package) async {
+    final path = await adb([
+      'shell',
+      'pm',
+      'path',
+      package,
+    ], allowFailure: true);
+    if (path.contains('package:') && !replaceApp && !await isEmulator()) {
+      throw DeviceException(
+        '$package is installed on this device. Measuring removes it together '
+        'with its data; pass --replace-app if that is fine.',
+      );
+    }
+    // Chatty apps would push our own lines out of a default-sized buffer.
+    await adb(['logcat', '-G', '16M'], allowFailure: true);
+    _prepared = true;
   }
 
   /// Cold-starts [activity] and waits until its benchmark run is complete.

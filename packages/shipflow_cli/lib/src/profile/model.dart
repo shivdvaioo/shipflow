@@ -46,6 +46,7 @@ class ScreenProfile {
     required this.cpu,
     required this.rebuilds,
     required this.tracedFrames,
+    this.gcMs = 0,
   });
 
   final String name;
@@ -56,6 +57,9 @@ class ScreenProfile {
 
   /// Frames in the traced pass, the denominator for [Rebuild.frames].
   final int tracedFrames;
+
+  /// Time spent in garbage collection during the traced visit.
+  final double gcMs;
 
   Map<String, dynamic> toJson() => {
     'name': name,
@@ -74,6 +78,7 @@ class ScreenProfile {
         },
     ],
     'tracedFrames': tracedFrames,
+    'gcMs': gcMs,
   };
 }
 

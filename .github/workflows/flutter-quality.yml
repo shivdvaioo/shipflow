@@ -24,9 +24,33 @@ on:
         description: Commit to compare with. Empty measures without a gate.
         type: string
         default: ""
+      flavor:
+        description: Android product flavor to build and test.
+        type: string
+        default: ""
+      build-args:
+        description: Extra `flutter build` arguments, e.g. --dart-define-from-file=ci.json.
+        type: string
+        default: ""
+      setup:
+        description: >-
+          Shell script to run before anything is built: code generation,
+          config files, private packages. SETUP_SECRETS is set if passed.
+        type: string
+        default: ""
       flutter-version:
         type: string
         default: 3.44.7
+      java-version:
+        type: string
+        default: "17"
+      runner:
+        description: Linux runner label; it needs KVM for the emulators.
+        type: string
+        default: ubuntu-latest
+      check-format:
+        type: boolean
+        default: true
       min-coverage:
         description: Required line coverage in percent.
         type: number
@@ -39,9 +63,23 @@ on:
         description: Turns per build; each turn is five cold starts.
         type: number
         default: 4
+      launch-timeout:
+        description: Seconds one launch may take, including all screens.
+        type: number
+        default: 60
+      perf-timeout:
+        description: Minutes the performance job may take.
+        type: number
+        default: 45
       integration-tests:
         type: boolean
         default: true
+      test-devices:
+        description: >-
+          JSON list of emulators for the integration tests, each on its own
+          runner. `avdmanager list device` shows the profiles.
+        type: string
+        default: '[{"api": 34, "profile": "pixel_6"}]'
       profile:
         description: Also run the profiler and attach its report.
         type: boolean
@@ -66,6 +104,10 @@ on:
         description: ShipFlow version to install when used from another repository.
         type: string
         default: main
+    secrets:
+      SETUP_SECRETS:
+        description: Passed to the setup script, e.g. a base64 google-services.json.
+        required: false
 
 permissions:
   contents: read
@@ -81,7 +123,7 @@ env:
 jobs:
   test:
     name: Analyze and test
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     defaults:
       run:
         shell: bash
@@ -95,8 +137,15 @@ jobs:
         with:
           flutter-version: ${{ inputs.flutter-version }}
           cache: true
+      - name: Set up the app
+        if: inputs.setup != ''
+        env: &setup-env
+          SETUP: ${{ inputs.setup }}
+          SETUP_SECRETS: ${{ secrets.SETUP_SECRETS }}
+        run: &setup-run bash -euo pipefail -c "$SETUP"
       - run: flutter pub get
-      - run: dart format --output=none --set-exit-if-changed .
+      - if: inputs.check-format
+        run: dart format --output=none --set-exit-if-changed .
       - run: flutter analyze
       - run: flutter test --coverage
       - name: Check coverage
@@ -107,9 +156,13 @@ jobs:
           dart pub global run shipflow_cli:shipflow coverage --min "$MIN" coverage/lcov.info
 
   integration:
-    name: Integration tests
+    name: Integration tests (${{ matrix.device.profile }}, API ${{ matrix.device.api }})
     if: inputs.integration-tests
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        device: ${{ fromJSON(inputs.test-devices) }}
+    runs-on: ${{ inputs.runner }}
     defaults:
       run:
         shell: bash
@@ -122,32 +175,48 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ inputs.java-version }}
           cache: gradle
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ inputs.flutter-version }}
           cache: true
+      - name: Set up the app
+        if: inputs.setup != ''
+        env: *setup-env
+        run: *setup-run
       # Build first, so the emulator does not compete with Gradle.
-      - run: flutter build apk --debug --target-platform android-x64
+      - name: Build
+        env:
+          FLAVOR: ${{ inputs.flavor }}
+          ARGS: ${{ inputs.build-args }}
+        run: |
+          # ARGS holds several arguments, so splitting it is intended.
+          # shellcheck disable=SC2086
+          flutter build apk --debug --target-platform android-x64 ${FLAVOR:+--flavor "$FLAVOR"} $ARGS
       - name: Allow KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          FLAVOR: ${{ inputs.flavor }}
+          ARGS: ${{ inputs.build-args }}
         with:
-          api-level: 34
+          api-level: ${{ matrix.device.api }}
+          profile: ${{ matrix.device.profile }}
+          target: ${{ matrix.device.target || 'default' }}
           arch: x86_64
           working-directory: ${{ inputs.working-directory }}
-          script: flutter test integration_test
+          script: flutter test integration_test ${FLAVOR:+--flavor "$FLAVOR"} $ARGS
 
   build:
     name: Build ${{ matrix.variant }}
     strategy:
       matrix:
         variant: [head, base]
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     defaults:
       run:
         shell: bash
@@ -185,24 +254,29 @@ jobs:
         if: steps.bench.outputs.found == 'true'
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ inputs.java-version }}
           cache: gradle
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         if: steps.bench.outputs.found == 'true'
         with:
           flutter-version: ${{ inputs.flutter-version }}
           cache: true
+      - name: Set up the app
+        if: steps.bench.outputs.found == 'true' && inputs.setup != ''
+        env: *setup-env
+        run: *setup-run
       - name: Build profile APK
         if: steps.bench.outputs.found == 'true'
         env:
           TARGET: ${{ inputs.bench-target }}
-          ARGS: ${{ matrix.variant == 'head' && inputs.bench-args || '' }}
+          FLAVOR: ${{ inputs.flavor }}
+          ARGS: ${{ inputs.build-args }} ${{ matrix.variant == 'head' && inputs.bench-args || '' }}
           VARIANT: ${{ matrix.variant }}
         run: |
           # ARGS holds several arguments, so splitting it is intended.
           # shellcheck disable=SC2086
-          flutter build apk --profile --target-platform android-x64 -t "$TARGET" $ARGS
-          cp build/app/outputs/flutter-apk/app-profile.apk "$RUNNER_TEMP/$VARIANT.apk"
+          flutter build apk --profile --target-platform android-x64 -t "$TARGET" ${FLAVOR:+--flavor "$FLAVOR"} $ARGS
+          cp build/app/outputs/flutter-apk/app*-profile.apk "$RUNNER_TEMP/$VARIANT.apk"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.bench.outputs.found == 'true'
         with:
@@ -213,12 +287,12 @@ jobs:
   perf:
     name: Performance gate
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     defaults:
       run:
         shell: bash
         working-directory: ${{ inputs.working-directory }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.perf-timeout }}
     env:
       OUT: ${{ github.workspace }}/shipflow-out
     steps:
@@ -253,11 +327,12 @@ jobs:
           base=()
           if [[ -f "$apk/base.apk" ]]; then base=(--base "$apk/base.apk"); fi
           shipflow bench --head "$apk/head.apk" "${base[@]}" \
-            --package "$APP_ID" --rounds "$ROUNDS" --out "$OUT/result.json"
+            --package "$APP_ID" --rounds "$ROUNDS" --timeout "$TIMEOUT" --out "$OUT/result.json"
           if [[ "$PROFILE" == true ]]; then
             # PROFILE_ARGS holds several arguments, so splitting it is intended.
             shipflow profile --apk "$apk/head.apk" --package "$APP_ID" \
-              --out "$OUT/profile" $PROFILE_ARGS
+              --timeout "$TIMEOUT" --out "$OUT/profile" $PROFILE_ARGS ||
+              echo "$?" > "$OUT/profile-failed"
           fi
           EOF
       - name: Benchmark and profile
@@ -265,6 +340,7 @@ jobs:
         env:
           APP_ID: ${{ inputs.application-id }}
           ROUNDS: ${{ inputs.rounds }}
+          TIMEOUT: ${{ inputs.launch-timeout }}
           PROFILE: ${{ inputs.profile }}
           PROFILE_ARGS: ${{ inputs.profile-args }}
         with:
@@ -298,7 +374,11 @@ jobs:
               exit 1
             fi
             echo "The gate caught the planted regression."
-            exit 0
+            status=0
+          fi
+          if [[ -f "$OUT/profile-failed" ]]; then
+            echo "::error::The profiler failed, see the previous step"
+            exit 1
           fi
           exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
