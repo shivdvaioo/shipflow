@@ -11,7 +11,7 @@ Then stop it from happening again.
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Android and iOS](https://img.shields.io/badge/platform-Android%20%7C%20iOS-54c5f8.svg)
 
-[Why](#why-you-need-it) · [What it does](#what-it-does) · [Quick start](#quick-start) · [Claude Code plugin](#claude-code-plugin) · [Proof](#does-it-really-work) · [Guide](docs/ADOPTING.md)
+[Install](#install) · [Why](#why-you-need-it) · [What it does](#what-it-does) · [Claude Code](#why-a-claude-code-plugin) · [Proof](#does-it-really-work) · [Guide](docs/ADOPTING.md)
 
 </div>
 
@@ -22,6 +22,55 @@ Then stop it from happening again.
 > **Works with any Flutter app:** shopping, travel, chat, banking, games with
 > Flutter widgets. ShipFlow knows nothing about your app in advance. You name your
 > screens, or just use the app while it records.
+
+## Install
+
+**Step 1. Install the command.** Needs [Flutter](https://docs.flutter.dev/get-started/install).
+
+```sh
+dart pub global activate --source git https://github.com/shivdvaioo/shipflow \
+  --git-path packages/shipflow_cli
+```
+
+**Step 2. Choose how to use it.**
+
+### With Claude Code
+
+Type these two lines in Claude Code:
+
+```
+/plugin marketplace add shivdvaioo/shipflow
+/plugin install shipflow@shipflow
+```
+
+Restart Claude Code in your app's folder and ask *"Why is my app slow?"*
+
+<details>
+<summary>Prefer the terminal?</summary>
+
+```sh
+claude plugin marketplace add shivdvaioo/shipflow
+claude plugin install shipflow@shipflow
+```
+
+</details>
+
+### In the terminal
+
+```sh
+cd my_app
+shipflow scan                   # seconds, no device
+shipflow security               # seconds, no device
+shipflow record --device <id>   # from `flutter devices`
+```
+
+Use the app, press Enter, and open `profile/report.html`. If the `shipflow`
+command is not found, add `~/.pub-cache/bin` to your `PATH`.
+
+### On every pull request
+
+Run `shipflow init`. The [guide](docs/ADOPTING.md) covers flavors, secrets, code
+generation, monorepos and signed store releases from a git tag.
 
 ## Why you need it
 
@@ -76,41 +125,16 @@ smooth here would miss 328 of 451 frames on a phone four times slower:
 
 ![Table of late frames per screen, now and on a slower phone](docs/images/slow-phone.png)
 
-## Quick start
+## Why a Claude Code plugin?
 
-```sh
-dart pub global activate --source git https://github.com/shivdvaioo/shipflow \
-  --git-path packages/shipflow_cli
-
-cd my_app
-shipflow scan                   # seconds, no device
-shipflow security               # seconds, no device
-shipflow record --device <id>   # from `flutter devices`
-```
-
-Use the app, press Enter, and open `profile/report.html`. If the `shipflow`
-command is not found, add `~/.pub-cache/bin` to your `PATH`.
-
-Want it on every pull request? Run `shipflow init`. The
-[guide](docs/ADOPTING.md) covers flavors, secrets, code generation, monorepos and
-signed store releases from a git tag.
-
-## Claude Code plugin
-
-**Why a plugin?** An AI assistant that only reads your code guesses at what is
+An AI assistant that only reads your code guesses at what is
 slow, and cannot tell whether its change helped. This gives it measurements:
 
 1. **Find.** Claude scans the code and profiles the app on your device.
 2. **Fix.** It gets the function, the line and the reason, not just "it's slow".
 3. **Prove.** It measures again and shows what is gone and what is new.
 
-```sh
-claude plugin marketplace add shivdvaioo/shipflow
-claude plugin install shipflow@shipflow
-```
-
-It uses the `shipflow` command from the quick start. Open your app in Claude Code
-and ask:
+[Install it](#with-claude-code), open your app in Claude Code and ask:
 
 > Why is my app slow?
 
