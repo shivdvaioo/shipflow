@@ -195,7 +195,7 @@ jobs:
           name: android-symbols
           path: ${{ runner.temp }}/symbols
           retention-days: 90
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         if: env.HAS_PLAY == 'true'
         with:
           ruby-version: "3.4"
@@ -225,7 +225,7 @@ jobs:
       - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: ${{ inputs.flutter-version }}
-      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
+      - uses: ruby/setup-ruby@34b365e1e32b15356c6b9ac5c747c8bcfc9ffd5b # v1.353.0
         with:
           ruby-version: "3.4"
           working-directory: ${{ inputs.working-directory }}/ios
